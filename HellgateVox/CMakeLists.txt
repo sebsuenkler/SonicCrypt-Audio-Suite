@@ -23,6 +23,12 @@ if(NOT TARGET juce::juce_core)
     endif()
 endif()
 
+if(APPLE)
+    set(HELLGATEVOX_FORMATS VST3 AU Standalone)
+else()
+    set(HELLGATEVOX_FORMATS VST3 Standalone)
+endif()
+
 juce_add_plugin(HellgateVox
     COMPANY_NAME "SonicCrypt"
     BUNDLE_ID "com.SonicCrypt.HellgateVox"
@@ -34,7 +40,7 @@ juce_add_plugin(HellgateVox
     COPY_PLUGIN_AFTER_BUILD FALSE
     PLUGIN_MANUFACTURER_CODE SnCr
     PLUGIN_CODE ScHv
-    FORMATS VST3 Standalone
+    FORMATS ${HELLGATEVOX_FORMATS}
     PRODUCT_NAME "HellgateVox"
 )
 

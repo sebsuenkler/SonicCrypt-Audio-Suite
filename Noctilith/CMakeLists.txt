@@ -23,6 +23,12 @@ if(NOT TARGET juce::juce_core)
     endif()
 endif()
 
+if(APPLE)
+    set(NOCTILITH_FORMATS VST3 AU Standalone)
+else()
+    set(NOCTILITH_FORMATS VST3 Standalone)
+endif()
+
 juce_add_plugin(Noctilith
     COMPANY_NAME "SonicCrypt"
     BUNDLE_ID "com.SonicCrypt.Noctilith"
@@ -34,7 +40,7 @@ juce_add_plugin(Noctilith
     COPY_PLUGIN_AFTER_BUILD FALSE
     PLUGIN_MANUFACTURER_CODE SnCr
     PLUGIN_CODE ScNc
-    FORMATS VST3 Standalone
+    FORMATS ${NOCTILITH_FORMATS}
     PRODUCT_NAME "Noctilith"
 )
 

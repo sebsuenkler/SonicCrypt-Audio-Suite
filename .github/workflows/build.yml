@@ -1,0 +1,155 @@
+name: Build SonicCrypt Audio Suite (macOS & Windows)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing GitHub Release tag (e.g. v1.0.0) to upload built archives to'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: macOS Universal (VST3 + AU + Standalone)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE 9.0.5
+        id: cache-juce
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-9.0.5
+
+      - name: Clone JUCE 9.0.5
+        if: steps.cache-juce.outputs.cache-hit != 'true'
+        run: git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Configure CMake (Universal arm64 + x86_64)
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DJUCE_DIR="${{ github.workspace }}/JUCE" \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+
+      - name: Build all 4 plugins
+        run: |
+          cmake --build build --config Release --parallel \
+            --target Hellgate_VST3 Hellgate_AU Hellgate_Standalone \
+                     HellgateVox_VST3 HellgateVox_AU HellgateVox_Standalone \
+                     GlitchFX_VST3 GlitchFX_AU GlitchFX_Standalone \
+                     Noctilith_VST3 Noctilith_AU Noctilith_Standalone
+
+      - name: Ad-hoc sign & package macOS Universal archives
+        run: |
+          mkdir -p dist/suite/VST3 dist/suite/AU dist/suite/Standalone
+          cp LICENSE README.md dist/suite/
+
+          for P in Hellgate HellgateVox GlitchFX Noctilith; do
+            ART="build/${P}/${P}_artefacts/Release"
+            codesign --force --deep --sign - "${ART}/VST3/${P}.vst3"
+            codesign --force --deep --sign - "${ART}/AU/${P}.component"
+            codesign --force --deep --sign - "${ART}/Standalone/${P}.app"
+
+            mkdir -p "dist/${P}/VST3" "dist/${P}/AU" "dist/${P}/Standalone"
+            cp -R "${ART}/VST3/${P}.vst3" "dist/${P}/VST3/"
+            cp -R "${ART}/AU/${P}.component" "dist/${P}/AU/"
+            cp -R "${ART}/Standalone/${P}.app" "dist/${P}/Standalone/"
+            cp LICENSE "dist/${P}/"
+
+            (cd "dist/${P}" && zip -r -q "../SonicCrypt-${P}-macOS-Universal.zip" .)
+
+            cp -R "${ART}/VST3/${P}.vst3" dist/suite/VST3/
+            cp -R "${ART}/AU/${P}.component" dist/suite/AU/
+            cp -R "${ART}/Standalone/${P}.app" dist/suite/Standalone/
+          done
+
+          (cd dist/suite && zip -r -q "../SonicCrypt-Audio-Suite-macOS-Universal.zip" .)
+          ls -lh dist/*.zip
+
+      - name: Upload macOS Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonicCrypt-Audio-Suite-macOS-Universal
+          path: dist/*.zip
+
+      - name: Attach macOS builds to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
+          gh release upload "$TAG" dist/*.zip --clobber
+
+  build-windows:
+    name: Windows x64 (VST3 + Standalone)
+    runs-on: windows-2022
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache JUCE 9.0.5
+        id: cache-juce
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-9.0.5-win
+
+      - name: Clone JUCE 9.0.5
+        if: steps.cache-juce.outputs.cache-hit != 'true'
+        run: git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Configure CMake (VS2022 x64)
+        run: |
+          cmake -B build -G "Visual Studio 17 2022" -A x64 `
+            -DJUCE_DIR="${{ github.workspace }}\JUCE"
+
+      - name: Build all 4 plugins
+        run: |
+          cmake --build build --config Release --parallel `
+            --target Hellgate_VST3 Hellgate_Standalone `
+                     HellgateVox_VST3 HellgateVox_Standalone `
+                     GlitchFX_VST3 GlitchFX_Standalone `
+                     Noctilith_VST3 Noctilith_Standalone
+
+      - name: Package Windows x64 archives
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/suite/VST3, dist/suite/Standalone | Out-Null
+          Copy-Item LICENSE, README.md dist/suite/
+          foreach ($P in @("Hellgate", "HellgateVox", "GlitchFX", "Noctilith")) {
+            $ART = "build/$P/${P}_artefacts/Release"
+            New-Item -ItemType Directory -Force -Path "dist/$P/VST3", "dist/$P/Standalone" | Out-Null
+            Copy-Item "$ART/VST3/${P}.vst3" "dist/$P/VST3/" -Recurse -Force
+            Copy-Item "$ART/Standalone/${P}.exe" "dist/$P/Standalone/" -Force
+            Copy-Item LICENSE "dist/$P/"
+            Compress-Archive -Path "dist/$P/*" -DestinationPath "dist/SonicCrypt-${P}-Windows-x64.zip" -Force
+            Copy-Item "$ART/VST3/${P}.vst3" "dist/suite/VST3/" -Recurse -Force
+            Copy-Item "$ART/Standalone/${P}.exe" "dist/suite/Standalone/" -Force
+          }
+          Compress-Archive -Path "dist/suite/*" -DestinationPath "dist/SonicCrypt-Audio-Suite-Windows-x64.zip" -Force
+          Get-ChildItem dist/*.zip | Select-Object Name, Length
+
+      - name: Upload Windows Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonicCrypt-Audio-Suite-Windows-x64
+          path: dist/*.zip
+
+      - name: Attach Windows builds to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.ref_name }}" dist/*.zip --clobber

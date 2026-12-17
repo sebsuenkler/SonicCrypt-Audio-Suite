@@ -13,17 +13,28 @@ Open-source VST3 & Standalone audio plugin suite for Dark Electro, Aggrotech, He
 
 ---
 
-## Prebuilt Downloads (Windows x64)
+## Prebuilt Downloads (Windows x64 & macOS Universal)
 
-Ready-to-use **VST3** and **Standalone** builds for Windows (64-bit) are available on the [Releases](../../releases) page.
+Ready-to-use **VST3**, **AU** (macOS), and **Standalone** builds are available on the [Releases](../../releases) page (built automatically via GitHub Actions).
 
-### VST3 Installation (Windows)
-1. Download the desired `.zip` archive from [Releases](../../releases).
+### Installation (Windows)
+1. Download the Windows `.zip` archive from [Releases](../../releases).
 2. Extract the `.vst3` folder(s) into:
    ```text
    C:\Program Files\Common Files\VST3\
    ```
 3. Rescan plugins in your DAW. All plugins appear under vendor **SonicCrypt**.
+
+### Installation (macOS Universal — Apple Silicon & Intel)
+1. Download the macOS Universal `.zip` archive from [Releases](../../releases).
+2. Copy the plugin bundles into your system plugin folders:
+   - **VST3:** `/Library/Audio/Plug-Ins/VST3/`
+   - **AU (Logic / GarageBand):** `/Library/Audio/Plug-Ins/Components/`
+   - **Standalone:** `/Applications/`
+3. Because these free open-source builds are ad-hoc signed (not Apple-notarized), clear the macOS quarantine attribute once in Terminal if Gatekeeper warns:
+   ```bash
+   xattr -cr /Library/Audio/Plug-Ins/VST3/Hellgate.vst3 /Library/Audio/Plug-Ins/VST3/HellgateVox.vst3 /Library/Audio/Plug-Ins/VST3/GlitchFX.vst3 /Library/Audio/Plug-Ins/VST3/Noctilith.vst3
+   ```
 
 ---
 

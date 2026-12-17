@@ -23,6 +23,12 @@ if(NOT TARGET juce::juce_core)
     endif()
 endif()
 
+if(APPLE)
+    set(GLITCHFX_FORMATS VST3 AU Standalone)
+else()
+    set(GLITCHFX_FORMATS VST3 Standalone)
+endif()
+
 juce_add_plugin(GlitchFX
     COMPANY_NAME "SonicCrypt"
     BUNDLE_ID "com.SonicCrypt.GlitchFX"
@@ -34,7 +40,7 @@ juce_add_plugin(GlitchFX
     COPY_PLUGIN_AFTER_BUILD FALSE
     PLUGIN_MANUFACTURER_CODE SnCr
     PLUGIN_CODE ScGx
-    FORMATS VST3 Standalone
+    FORMATS ${GLITCHFX_FORMATS}
     PRODUCT_NAME "GlitchFX"
 )
 

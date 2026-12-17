@@ -23,6 +23,12 @@ if(NOT TARGET juce::juce_core)
     endif()
 endif()
 
+if(APPLE)
+    set(HELLGATE_FORMATS VST3 AU Standalone)
+else()
+    set(HELLGATE_FORMATS VST3 Standalone)
+endif()
+
 juce_add_plugin(Hellgate
     COMPANY_NAME "SonicCrypt"
     BUNDLE_ID "com.SonicCrypt.Hellgate"
@@ -34,7 +40,7 @@ juce_add_plugin(Hellgate
     COPY_PLUGIN_AFTER_BUILD FALSE
     PLUGIN_MANUFACTURER_CODE SnCr
     PLUGIN_CODE ScHg
-    FORMATS VST3 Standalone
+    FORMATS ${HELLGATE_FORMATS}
     PRODUCT_NAME "Hellgate"
 )
 
