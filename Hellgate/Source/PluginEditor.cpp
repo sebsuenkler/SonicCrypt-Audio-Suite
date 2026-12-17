@@ -1395,17 +1395,21 @@ void HellgateMainContentView::paint (juce::Graphics& g)
 
         g.setColour (LNF::kCrimsonGlow);
         g.setFont (juce::Font (juce::FontOptions (20.0f, juce::Font::bold)));
-        g.drawText ("H E L L G A T E", headerRect.getX() + 48, headerRect.getY() + 4, 200, 22, juce::Justification::centredLeft);
+        g.drawText ("H E L L G A T E", headerRect.getX() + 48, headerRect.getY() + 6, 175, 22, juce::Justification::centredLeft);
+        g.setColour (LNF::kCyberDim);
+        g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
+        g.drawText ("DARK ELECTRO // AGGROTECH", headerRect.getX() + 48, headerRect.getY() + 30, 175, 14, juce::Justification::centredLeft);
+
         static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
         if (scLogo.isValid())
         {
-            g.setOpacity (0.88f);
-            g.drawImageWithin (scLogo, headerRect.getX() + 48, headerRect.getY() + 27, 112, 22, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+            g.setColour (juce::Colour (0xff090507));
+            g.fillRoundedRectangle (static_cast<float> (headerRect.getX() + 228), static_cast<float> (headerRect.getY() + 6), 174.0f, 42.0f, 4.0f);
+            g.setColour (LNF::kSteelBorder.withAlpha (0.7f));
+            g.drawRoundedRectangle (static_cast<float> (headerRect.getX() + 228), static_cast<float> (headerRect.getY() + 6), 174.0f, 42.0f, 4.0f, 1.0f);
             g.setOpacity (1.0f);
+            g.drawImageWithin (scLogo, headerRect.getX() + 234, headerRect.getY() + 8, 162, 38, juce::RectanglePlacement::centred);
         }
-        g.setColour (LNF::kCyberDim);
-        g.setFont (juce::Font (juce::FontOptions (9.2f, juce::Font::bold)));
-        g.drawText ("// AGGROTECH", headerRect.getX() + 164, headerRect.getY() + 31, 82, 14, juce::Justification::centredLeft);
     }
 
     // Meter
@@ -1798,7 +1802,7 @@ void HellgateMainContentView::resized()
     // 1. Header
     headerRect = b.removeFromTop (54); b.removeFromTop (6);
     auto hr = headerRect.reduced (10, 10);
-    hr.removeFromLeft (240);
+    hr.removeFromLeft (402);
     zoomBox.setBounds (hr.removeFromRight (66)); hr.removeFromRight (4);
     helpBtn.setBounds (hr.removeFromRight (28)); hr.removeFromRight (6);
     meterRect = hr.removeFromRight (68).expanded (0, 3); hr.removeFromRight (6);

@@ -1113,23 +1113,26 @@ void GlitchMainContentView::paint (juce::Graphics& g)
     static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
     if (scLogo.isValid())
     {
-        g.setOpacity (0.94f);
-        g.drawImageWithin (scLogo, static_cast<int> (titleX), static_cast<int> (titleY), 128, 25, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+        g.setColour (juce::Colour (0xff0a0d14));
+        g.fillRoundedRectangle (titleX - 4.0f, static_cast<float> (headerRect.getY() + 6), 178.0f, 42.0f, 5.0f);
+        g.setColour (juce::Colour (0xff242e44));
+        g.drawRoundedRectangle (titleX - 4.0f, static_cast<float> (headerRect.getY() + 6), 178.0f, 42.0f, 5.0f, 1.0f);
         g.setOpacity (1.0f);
+        g.drawImageWithin (scLogo, static_cast<int> (titleX + 2.0f), headerRect.getY() + 8, 166, 38, juce::RectanglePlacement::centred);
     }
     else
     {
         g.setColour (juce::Colour (0xff00e5ff));
-        g.drawText ("SONICCRYPT", juce::Rectangle<float> (titleX, titleY, 140.0f, 24.0f), juce::Justification::centredLeft);
+        g.drawText ("SONICCRYPT", juce::Rectangle<float> (titleX, titleY, 170.0f, 24.0f), juce::Justification::centredLeft);
     }
 
     g.setColour (juce::Colours::white);
-    g.drawText ("// GLITCHFX 12X", juce::Rectangle<float> (titleX + 132.0f, titleY, 175.0f, 24.0f), juce::Justification::centredLeft);
+    g.drawText ("GLITCHFX 12X", juce::Rectangle<float> (titleX + 184.0f, titleY, 175.0f, 24.0f), juce::Justification::centredLeft);
 
-    g.setFont (juce::Font (juce::FontOptions (10.5f)));
+    g.setFont (juce::Font (juce::FontOptions (10.0f)));
     g.setColour (juce::Colour (0xff8ca0c2));
-    g.drawText ("12-LANE SEQUENCED MULTI-FX + GRANULAR",
-                juce::Rectangle<float> (titleX, titleY + 25.0f, 290.0f, 16.0f),
+    g.drawText ("12-LANE MULTI-FX + GRANULAR",
+                juce::Rectangle<float> (titleX + 184.0f, titleY + 25.0f, 185.0f, 16.0f),
                 juce::Justification::centredLeft);
 
     // Sync Badge
@@ -1268,7 +1271,7 @@ void GlitchMainContentView::resized()
     bounds.removeFromTop (6);
 
     auto hRight = headerRect.reduced (8, 9);
-    hRight.removeFromLeft (310);
+    hRight.removeFromLeft (372);
 
     syncBadgeRect = hRight.removeFromLeft (106);
     hRight.removeFromLeft (6);

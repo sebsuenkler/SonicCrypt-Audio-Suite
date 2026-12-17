@@ -2311,24 +2311,27 @@ void NoctilithMainContentView::paint (juce::Graphics& g)
     g.setColour (LNF::kBloodCrimson);
     g.fillRoundedRectangle (static_cast<float> (headerRect.getX() + 12), static_cast<float> (headerRect.getY() + 10), 5.0f, 36.0f, 2.0f);
 
-    g.setFont (juce::Font (juce::FontOptions (21.5f).withStyle ("Bold")));
+    g.setFont (juce::Font (juce::FontOptions (22.0f).withStyle ("Bold")));
     g.setColour (LNF::kBoneWhite);
-    g.drawText ("NOCTILITH", juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 4), 175.0f, 24.0f),
+    g.drawText ("NOCTILITH", juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 6), 180.0f, 24.0f),
+                juce::Justification::centredLeft);
+
+    g.setFont (juce::Font (juce::FontOptions (9.8f).withStyle ("Bold")));
+    g.setColour (LNF::kBloodGlow);
+    g.drawText ("ELDRITCH DARK AMBIENT",
+                juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 33), 185.0f, 15.0f),
                 juce::Justification::centredLeft);
 
     static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
     if (scLogo.isValid())
     {
-        g.setOpacity (0.88f);
-        g.drawImageWithin (scLogo, headerRect.getX() + 26, headerRect.getY() + 30, 112, 22, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+        g.setColour (juce::Colour (0xff0b080e));
+        g.fillRoundedRectangle (static_cast<float> (headerRect.getX() + 214), static_cast<float> (headerRect.getY() + 7), 174.0f, 42.0f, 5.0f);
+        g.setColour (LNF::kStoneBorder);
+        g.drawRoundedRectangle (static_cast<float> (headerRect.getX() + 214), static_cast<float> (headerRect.getY() + 7), 174.0f, 42.0f, 5.0f, 1.0f);
         g.setOpacity (1.0f);
+        g.drawImageWithin (scLogo, headerRect.getX() + 220, headerRect.getY() + 9, 162, 38, juce::RectanglePlacement::centred);
     }
-
-    g.setFont (juce::Font (juce::FontOptions (9.4f).withStyle ("Bold")));
-    g.setColour (LNF::kBloodGlow);
-    g.drawText ("// DARK AMBIENT",
-                juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 142), static_cast<float> (headerRect.getY() + 34), 100.0f, 14.0f),
-                juce::Justification::centredLeft);
 
     // Live Voice Counter & Stereo Blood-Crimson Peak Meter in Header
     if (! meterRect.isEmpty())
@@ -2445,7 +2448,7 @@ void NoctilithMainContentView::resized()
     b.removeFromTop (8);
 
     auto hr = headerRect.reduced (10, 8);
-    hr.removeFromLeft (236);
+    hr.removeFromLeft (392);
 
     helpBtn.setBounds (hr.removeFromRight (30).reduced (0, 4));
     hr.removeFromRight (4);
