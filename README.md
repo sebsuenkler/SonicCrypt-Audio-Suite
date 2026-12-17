@@ -1,6 +1,9 @@
-# SonicCrypt Audio Suite
+# SonicCrypt Audio Suite *(Experimental / Alpha-Beta)*
 
-Open-source VST3 & Standalone audio plugin suite for Dark Electro, Aggrotech, Hellectro, Industrial, Dark Ambient, and Rhythmic Glitch production — built with C++20 and **JUCE 9**.
+> [!WARNING]
+> **Experimental / Alpha-Beta Software:** All plugins in this repository are currently in active **alpha/beta development**. DSP behavior, parameter ranges, plugin IDs, and preset compatibility may still change between builds. Please test in non-critical projects first, keep your monitoring level safe, and report bugs via GitHub Issues. Provided **as-is** without warranty under the GNU AGPLv3 license.
+
+Open-source VST3, AU & Standalone audio plugin suite for Dark Electro, Aggrotech, Hellectro, Industrial, Dark Ambient, and Rhythmic Glitch production — built with C++20 and **JUCE 9**.
 
 ## Included Plugins
 
