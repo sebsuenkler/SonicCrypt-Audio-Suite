@@ -43,37 +43,51 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
-      - name: Build all 4 plugins
+      - name: Build all 7 plugins
         run: |
           cmake --build build --config Release --parallel \
             --target Hellgate_VST3 Hellgate_AU Hellgate_Standalone \
                      HellgateVox_VST3 HellgateVox_AU HellgateVox_Standalone \
                      GlitchFX_VST3 GlitchFX_AU GlitchFX_Standalone \
-                     Noctilith_VST3 Noctilith_AU Noctilith_Standalone
+                     Noctilith_VST3 Noctilith_AU Noctilith_Standalone \
+                     SC_Chaos_Engine_VST3 SC_Chaos_Engine_AU SC_Chaos_Engine_Standalone \
+                     SC_Flux_Gate_VST3 SC_Flux_Gate_AU SC_Flux_Gate_Standalone \
+                     SC_Seq_VST3 SC_Seq_AU SC_Seq_Standalone
 
       - name: Ad-hoc sign & package macOS Universal archives
         run: |
           mkdir -p dist/suite/VST3 dist/suite/AU dist/suite/Standalone
           cp LICENSE README.md dist/suite/
 
-          for P in Hellgate HellgateVox GlitchFX Noctilith; do
-            ART="build/${P}/${P}_artefacts/Release"
-            codesign --force --deep --sign - "${ART}/VST3/${P}.vst3"
-            codesign --force --deep --sign - "${ART}/AU/${P}.component"
-            codesign --force --deep --sign - "${ART}/Standalone/${P}.app"
+          package_plugin() {
+            local DIR="$1"
+            local PROD="$2"
+            local ART="build/${DIR}/${DIR}_artefacts/Release"
 
-            mkdir -p "dist/${P}/VST3" "dist/${P}/AU" "dist/${P}/Standalone"
-            cp -R "${ART}/VST3/${P}.vst3" "dist/${P}/VST3/"
-            cp -R "${ART}/AU/${P}.component" "dist/${P}/AU/"
-            cp -R "${ART}/Standalone/${P}.app" "dist/${P}/Standalone/"
-            cp LICENSE "dist/${P}/"
+            codesign --force --deep --sign - "${ART}/VST3/${PROD}.vst3"
+            codesign --force --deep --sign - "${ART}/AU/${PROD}.component"
+            codesign --force --deep --sign - "${ART}/Standalone/${PROD}.app"
 
-            (cd "dist/${P}" && zip -r -q "../SonicCrypt-${P}-macOS-Universal.zip" .)
+            mkdir -p "dist/${DIR}/VST3" "dist/${DIR}/AU" "dist/${DIR}/Standalone"
+            cp -R "${ART}/VST3/${PROD}.vst3" "dist/${DIR}/VST3/"
+            cp -R "${ART}/AU/${PROD}.component" "dist/${DIR}/AU/"
+            cp -R "${ART}/Standalone/${PROD}.app" "dist/${DIR}/Standalone/"
+            cp LICENSE "dist/${DIR}/"
 
-            cp -R "${ART}/VST3/${P}.vst3" dist/suite/VST3/
-            cp -R "${ART}/AU/${P}.component" dist/suite/AU/
-            cp -R "${ART}/Standalone/${P}.app" dist/suite/Standalone/
-          done
+            (cd "dist/${DIR}" && zip -r -q "../SonicCrypt-${DIR}-macOS-Universal.zip" .)
+
+            cp -R "${ART}/VST3/${PROD}.vst3" dist/suite/VST3/
+            cp -R "${ART}/AU/${PROD}.component" dist/suite/AU/
+            cp -R "${ART}/Standalone/${PROD}.app" dist/suite/Standalone/
+          }
+
+          package_plugin "Hellgate"        "Hellgate"
+          package_plugin "HellgateVox"     "HellgateVox"
+          package_plugin "GlitchFX"        "GlitchFX"
+          package_plugin "Noctilith"       "Noctilith"
+          package_plugin "SC_Chaos_Engine" "SC Chaos Engine"
+          package_plugin "SC_Flux_Gate"    "SC Flux Gate"
+          package_plugin "SC_Seq"          "SC Seq"
 
           (cd dist/suite && zip -r -q "../SonicCrypt-Audio-Suite-macOS-Universal.zip" .)
           ls -lh dist/*.zip
@@ -116,26 +130,39 @@ jobs:
           cmake -B build -G "Visual Studio 17 2022" -A x64 `
             -DJUCE_DIR="${{ github.workspace }}\JUCE"
 
-      - name: Build all 4 plugins
+      - name: Build all 7 plugins
         run: |
           cmake --build build --config Release --parallel `
             --target Hellgate_VST3 Hellgate_Standalone `
                      HellgateVox_VST3 HellgateVox_Standalone `
                      GlitchFX_VST3 GlitchFX_Standalone `
-                     Noctilith_VST3 Noctilith_Standalone
+                     Noctilith_VST3 Noctilith_Standalone `
+                     SC_Chaos_Engine_VST3 SC_Chaos_Engine_Standalone `
+                     SC_Flux_Gate_VST3 SC_Flux_Gate_Standalone `
+                     SC_Seq_VST3 SC_Seq_Standalone
 
       - name: Package Windows x64 archives
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/suite/VST3, dist/suite/Standalone | Out-Null
           Copy-Item LICENSE, README.md dist/suite/
-          foreach ($P in @("Hellgate", "HellgateVox", "GlitchFX", "Noctilith")) {
-            $ART = "build/$P/${P}_artefacts/Release"
-            New-Item -ItemType Directory -Force -Path "dist/$P/VST3", "dist/$P/Standalone" | Out-Null
-            Copy-Item "$ART/VST3/${P}.vst3" "dist/$P/VST3/" -Recurse -Force
-            Copy-Item "$ART/Standalone/${P}.exe" "dist/$P/Standalone/" -Force
-            Copy-Item LICENSE "dist/$P/"
-            Compress-Archive -Path "dist/$P/*" -DestinationPath "dist/SonicCrypt-${P}-Windows-x64.zip" -Force
+          $plugins = @(
+            @{ Dir="Hellgate";        Prod="Hellgate" },
+            @{ Dir="HellgateVox";     Prod="HellgateVox" },
+            @{ Dir="GlitchFX";        Prod="GlitchFX" },
+            @{ Dir="Noctilith";       Prod="Noctilith" },
+            @{ Dir="SC_Chaos_Engine"; Prod="SC Chaos Engine" },
+            @{ Dir="SC_Flux_Gate";    Prod="SC Flux Gate" },
+            @{ Dir="SC_Seq";          Prod="SC Seq" }
+          )
+          foreach ($item in $plugins) {
+            $D = $item.Dir; $P = $item.Prod
+            $ART = "build/$D/${D}_artefacts/Release"
+            New-Item -ItemType Directory -Force -Path "dist/$D/VST3", "dist/$D/Standalone" | Out-Null
+            Copy-Item "$ART/VST3/${P}.vst3" "dist/$D/VST3/" -Recurse -Force
+            Copy-Item "$ART/Standalone/${P}.exe" "dist/$D/Standalone/" -Force
+            Copy-Item LICENSE "dist/$D/"
+            Compress-Archive -Path "dist/$D/*" -DestinationPath "dist/SonicCrypt-${D}-Windows-x64.zip" -Force
             Copy-Item "$ART/VST3/${P}.vst3" "dist/suite/VST3/" -Recurse -Force
             Copy-Item "$ART/Standalone/${P}.exe" "dist/suite/Standalone/" -Force
           }

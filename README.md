@@ -11,8 +11,11 @@ Open-source VST3, AU & Standalone audio plugin suite for Dark Electro, Aggrotech
 | :--- | :--- | :--- |
 | **Hellgate** | VST3i / Standalone | Hybrid `[VA]` PolyBLEP + `[WT]` Mipmapped Wavetable Aggrotech & Dark Electro Synthesizer with 14-voice Hypersaws, 8-mode ZDF filters (Analog Ladder, Crisp Silk, 4x OS TB-303 Diode, K35 Scream, Formant, Comb), 8x16 Aggrotech Drum Synthesizer, Trance Gate, Pitch/Arp Sequencer, Glitch Sequencer, 6-Stage Dark Phaser, Modulated Tape Ping-Pong Delay, Dattorro Cathedral Shimmer Reverb, and 3,000 Factory Presets. |
 | **HellgateVox** | VST3 FX / Standalone | Aggrotech & Industrial Vocal FX Processor & 16-Band Vocoder with Pitch/Formant Shifting, 4x Oversampled Polyphase Distortion, Ring Modulation, Chorus, Ping-Pong Delay, Dattorro Cathedral Reverb, and Studio Safety Limiter. |
-| **GlitchFX** | VST3 FX / Standalone | 12-Lane Sequenced Multi-FX & Granular Processor (Trance Gate, Stutter, Tape Stop, Reverse, Pitch Shift, Ring Mod, Bitcrush, Distortion, Filter Wobble, Comb/Delay, Granular, Frequency Shifter) with DAW Sync, Audio Retrigger, and Per-Lane Randomization. |
-| **Noctilith** | VST3i / Standalone | Dark Ambient, Ritual Drone & Atmospheric Wavetable + Sample Synthesizer with Morphing Wavetables, Custom Sample Pool, ZDF Filters, Polyphase Oversampled Saturation, and Deep Spatial FX. |
+| **GlitchFX** | VST3 / AU / Standalone | 12-Lane Sequenced Multi-FX & Granular Processor (Trance Gate, Stutter, Tape Stop, Reverse, Pitch Shift, Ring Mod, Bitcrush, Distortion, Filter Wobble, Comb/Delay, Granular, Frequency Shifter) with DAW Sync, Audio Retrigger, and Per-Lane Randomization. |
+| **Noctilith** | VST3i / AU / Standalone | Dark Ambient, Ritual Drone & Atmospheric Wavetable + Sample Synthesizer with Morphing Wavetables, Custom Sample Pool, ZDF Filters, Polyphase Oversampled Saturation, and Deep Spatial FX. |
+| **SC Chaos Engine** | VST3i / AU / Standalone | Experimental Industrial Noise Synthesizer featuring smart chaos generation for harsh, unpredictable, and textural soundscapes. |
+| **SC Flux Gate** | VST3 / AU MIDI FX / Standalone | Audio-Triggered Euclidean Sequencer that analyzes incoming audio signals to trigger reactive rhythmic Euclidean patterns in real time. |
+| **SC Seq** | VST3i / AU / Standalone | Poly-Rhythmic Multi-Layer Sequencer for complex, evolving rhythmic patterns across multiple independent layers. |
 
 ---
 

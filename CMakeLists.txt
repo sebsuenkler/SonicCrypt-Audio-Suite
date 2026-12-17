@@ -22,10 +22,19 @@ else()
     FetchContent_MakeAvailable(JUCE)
 endif()
 
-option(SONICCRYPT_BUILD_HELLGATE    "Build Hellgate Synthesizer" ON)
-option(SONICCRYPT_BUILD_HELLGATEVOX "Build HellgateVox Vocal FX & Vocoder" ON)
-option(SONICCRYPT_BUILD_GLITCHFX    "Build GlitchFX 12-Lane Sequenced Multi-FX" ON)
-option(SONICCRYPT_BUILD_NOCTILITH   "Build Noctilith Dark Ambient Synthesizer" ON)
+# Shared embedded SonicCrypt logo for legacy SC_* plugins
+juce_add_binary_data(SCLogoData
+    SOURCES
+        "${CMAKE_CURRENT_LIST_DIR}/Assets/logo.png"
+)
+
+option(SONICCRYPT_BUILD_HELLGATE        "Build Hellgate Synthesizer" ON)
+option(SONICCRYPT_BUILD_HELLGATEVOX     "Build HellgateVox Vocal FX & Vocoder" ON)
+option(SONICCRYPT_BUILD_GLITCHFX        "Build GlitchFX 12-Lane Sequenced Multi-FX" ON)
+option(SONICCRYPT_BUILD_NOCTILITH       "Build Noctilith Dark Ambient Synthesizer" ON)
+option(SONICCRYPT_BUILD_SC_CHAOS_ENGINE "Build SC Chaos Engine Industrial Noise Synth" ON)
+option(SONICCRYPT_BUILD_SC_FLUX_GATE    "Build SC Flux Gate Euclidean Sequencer" ON)
+option(SONICCRYPT_BUILD_SC_SEQ          "Build SC Seq Poly-Rhythmic Sequencer" ON)
 
 if(SONICCRYPT_BUILD_HELLGATE)
     add_subdirectory(Hellgate)
@@ -41,4 +50,16 @@ endif()
 
 if(SONICCRYPT_BUILD_NOCTILITH)
     add_subdirectory(Noctilith)
+endif()
+
+if(SONICCRYPT_BUILD_SC_CHAOS_ENGINE)
+    add_subdirectory(SC_Chaos_Engine)
+endif()
+
+if(SONICCRYPT_BUILD_SC_FLUX_GATE)
+    add_subdirectory(SC_Flux_Gate)
+endif()
+
+if(SONICCRYPT_BUILD_SC_SEQ)
+    add_subdirectory(SC_Seq)
 endif()
