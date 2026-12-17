@@ -349,10 +349,17 @@ void HellgateVoxContentView::paint (juce::Graphics& g)
     auto hr = headerRect.toFloat();
     g.setColour (LNF::kCarbonPanel); g.fillRoundedRectangle (hr, 4.0f);
     g.setColour (LNF::kCrimsonCore); g.drawRoundedRectangle (hr.reduced (0.5f), 4.0f, 1.3f);
-    g.setColour (LNF::kCrimsonGlow); g.setFont (juce::Font (juce::FontOptions (20.0f, juce::Font::bold)));
-    g.drawText ("H E L L G A T E   V O X", headerRect.getX() + 14, headerRect.getY() + 4, 240, 24, juce::Justification::centredLeft);
-    g.setColour (LNF::kCyberDim); g.setFont (juce::Font (juce::FontOptions (8.8f, juce::Font::bold)));
-    g.drawText ("AGGROTECH VOCAL FX & 16-BAND VOCODER", headerRect.getX() + 14, headerRect.getY() + 28, 240, 14, juce::Justification::centredLeft);
+    g.setColour (LNF::kCrimsonGlow); g.setFont (juce::Font (juce::FontOptions (19.0f, juce::Font::bold)));
+    g.drawText ("H E L L G A T E   V O X", headerRect.getX() + 14, headerRect.getY() + 3, 240, 22, juce::Justification::centredLeft);
+    static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
+    if (scLogo.isValid())
+    {
+        g.setOpacity (0.88f);
+        g.drawImageWithin (scLogo, headerRect.getX() + 14, headerRect.getY() + 26, 108, 21, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+        g.setOpacity (1.0f);
+    }
+    g.setColour (LNF::kCyberDim); g.setFont (juce::Font (juce::FontOptions (9.0f, juce::Font::bold)));
+    g.drawText ("// VOCAL FX & VOCODER", headerRect.getX() + 126, headerRect.getY() + 30, 130, 14, juce::Justification::centredLeft);
 
     // Scope & GR/Peak Meter
     g.setColour (juce::Colour (0xff090608)); g.fillRoundedRectangle (scopeRect.toFloat(), 3.0f);

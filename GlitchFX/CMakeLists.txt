@@ -23,6 +23,10 @@ if(NOT TARGET juce::juce_core)
     endif()
 endif()
 
+if(NOT TARGET SCLogoData)
+    juce_add_binary_data(SCLogoData SOURCES "${CMAKE_CURRENT_LIST_DIR}/../Assets/logo.png")
+endif()
+
 if(APPLE)
     set(GLITCHFX_FORMATS VST3 AU Standalone)
 else()
@@ -43,8 +47,6 @@ juce_add_plugin(GlitchFX
     FORMATS ${GLITCHFX_FORMATS}
     PRODUCT_NAME "GlitchFX"
 )
-
-juce_generate_juce_header(GlitchFX)
 
 target_sources(GlitchFX
     PRIVATE
@@ -69,6 +71,7 @@ endif()
 
 target_link_libraries(GlitchFX
     PRIVATE
+        SCLogoData
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_dsp
@@ -79,3 +82,5 @@ target_link_libraries(GlitchFX
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+juce_generate_juce_header(GlitchFX)

@@ -23,6 +23,10 @@ if(NOT TARGET juce::juce_core)
     endif()
 endif()
 
+if(NOT TARGET SCLogoData)
+    juce_add_binary_data(SCLogoData SOURCES "${CMAKE_CURRENT_LIST_DIR}/../Assets/logo.png")
+endif()
+
 if(APPLE)
     set(HELLGATEVOX_FORMATS VST3 AU Standalone)
 else()
@@ -43,8 +47,6 @@ juce_add_plugin(HellgateVox
     FORMATS ${HELLGATEVOX_FORMATS}
     PRODUCT_NAME "HellgateVox"
 )
-
-juce_generate_juce_header(HellgateVox)
 
 target_sources(HellgateVox
     PRIVATE
@@ -69,6 +71,7 @@ endif()
 
 target_link_libraries(HellgateVox
     PRIVATE
+        SCLogoData
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_dsp
@@ -79,3 +82,5 @@ target_link_libraries(HellgateVox
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+juce_generate_juce_header(HellgateVox)

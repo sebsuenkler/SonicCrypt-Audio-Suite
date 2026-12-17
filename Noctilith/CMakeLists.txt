@@ -23,6 +23,10 @@ if(NOT TARGET juce::juce_core)
     endif()
 endif()
 
+if(NOT TARGET SCLogoData)
+    juce_add_binary_data(SCLogoData SOURCES "${CMAKE_CURRENT_LIST_DIR}/../Assets/logo.png")
+endif()
+
 if(APPLE)
     set(NOCTILITH_FORMATS VST3 AU Standalone)
 else()
@@ -43,8 +47,6 @@ juce_add_plugin(Noctilith
     FORMATS ${NOCTILITH_FORMATS}
     PRODUCT_NAME "Noctilith"
 )
-
-juce_generate_juce_header(Noctilith)
 
 target_sources(Noctilith
     PRIVATE
@@ -73,6 +75,7 @@ endif()
 
 target_link_libraries(Noctilith
     PRIVATE
+        SCLogoData
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats
@@ -84,3 +87,5 @@ target_link_libraries(Noctilith
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
 )
+
+juce_generate_juce_header(Noctilith)

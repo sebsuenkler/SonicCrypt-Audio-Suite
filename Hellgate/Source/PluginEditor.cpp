@@ -1394,11 +1394,18 @@ void HellgateMainContentView::paint (juce::Graphics& g)
         drawRadioactive (cx, cy, 13.5f, danceEnergy > 0.35f ? LNF::kCyberAmber : LNF::kCrimsonGlow, 0.95f);
 
         g.setColour (LNF::kCrimsonGlow);
-        g.setFont (juce::Font (juce::FontOptions (21.0f, juce::Font::bold)));
-        g.drawText ("H E L L G A T E", headerRect.getX() + 48, headerRect.getY() + 5, 200, 24, juce::Justification::centredLeft);
+        g.setFont (juce::Font (juce::FontOptions (20.0f, juce::Font::bold)));
+        g.drawText ("H E L L G A T E", headerRect.getX() + 48, headerRect.getY() + 4, 200, 22, juce::Justification::centredLeft);
+        static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
+        if (scLogo.isValid())
+        {
+            g.setOpacity (0.88f);
+            g.drawImageWithin (scLogo, headerRect.getX() + 48, headerRect.getY() + 27, 112, 22, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+            g.setOpacity (1.0f);
+        }
         g.setColour (LNF::kCyberDim);
-        g.setFont (juce::Font (juce::FontOptions (10.0f, juce::Font::bold)));
-        g.drawText ("DARK ELECTRO // AGGROTECH SYNTH", headerRect.getX() + 48, headerRect.getY() + 30, 200, 14, juce::Justification::centredLeft);
+        g.setFont (juce::Font (juce::FontOptions (9.2f, juce::Font::bold)));
+        g.drawText ("// AGGROTECH", headerRect.getX() + 164, headerRect.getY() + 31, 82, 14, juce::Justification::centredLeft);
     }
 
     // Meter

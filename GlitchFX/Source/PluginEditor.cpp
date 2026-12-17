@@ -1110,11 +1110,21 @@ void GlitchMainContentView::paint (juce::Graphics& g)
     const float titleX = static_cast<float> (headerRect.getX() + 14);
     const float titleY = static_cast<float> (headerRect.getY() + 6);
     g.setFont (juce::Font (juce::FontOptions (19.5f).withStyle ("Bold")));
-    g.setColour (juce::Colour (0xff00e5ff));
-    g.drawText ("SONICCRYPT", juce::Rectangle<float> (titleX, titleY, 140.0f, 24.0f), juce::Justification::centredLeft);
+    static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
+    if (scLogo.isValid())
+    {
+        g.setOpacity (0.94f);
+        g.drawImageWithin (scLogo, static_cast<int> (titleX), static_cast<int> (titleY), 128, 25, juce::RectanglePlacement::xLeft | juce::RectanglePlacement::yMid);
+        g.setOpacity (1.0f);
+    }
+    else
+    {
+        g.setColour (juce::Colour (0xff00e5ff));
+        g.drawText ("SONICCRYPT", juce::Rectangle<float> (titleX, titleY, 140.0f, 24.0f), juce::Justification::centredLeft);
+    }
 
     g.setColour (juce::Colours::white);
-    g.drawText ("// GLITCHFX 12X", juce::Rectangle<float> (titleX + 134.0f, titleY, 175.0f, 24.0f), juce::Justification::centredLeft);
+    g.drawText ("// GLITCHFX 12X", juce::Rectangle<float> (titleX + 132.0f, titleY, 175.0f, 24.0f), juce::Justification::centredLeft);
 
     g.setFont (juce::Font (juce::FontOptions (10.5f)));
     g.setColour (juce::Colour (0xff8ca0c2));
