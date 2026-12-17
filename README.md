@@ -37,10 +37,18 @@ Ready-to-use **VST3**, **AU** (macOS), and **Standalone** builds are available o
    - **VST3:** `/Library/Audio/Plug-Ins/VST3/`
    - **AU (Logic / GarageBand):** `/Library/Audio/Plug-Ins/Components/`
    - **Standalone:** `/Applications/`
-3. Because these free open-source builds are ad-hoc signed (not Apple-notarized), clear the macOS quarantine attribute once in Terminal if Gatekeeper warns:
+3. **Gatekeeper / Unsigned Open-Source Build Notice:**
+   Because this free open-source project is ad-hoc signed (not Apple-notarized), macOS may show *"cannot be verified"* or *"is damaged"* on first launch. To allow the plugins, run this command once in **Terminal**:
    ```bash
-   xattr -cr /Library/Audio/Plug-Ins/VST3/Hellgate.vst3 /Library/Audio/Plug-Ins/VST3/HellgateVox.vst3 /Library/Audio/Plug-Ins/VST3/GlitchFX.vst3 /Library/Audio/Plug-Ins/VST3/Noctilith.vst3
+   xattr -cr /Library/Audio/Plug-Ins/VST3/Hellgate.vst3 \
+             /Library/Audio/Plug-Ins/VST3/HellgateVox.vst3 \
+             /Library/Audio/Plug-Ins/VST3/GlitchFX.vst3 \
+             /Library/Audio/Plug-Ins/VST3/Noctilith.vst3 \
+             "/Library/Audio/Plug-Ins/VST3/SC Chaos Engine.vst3" \
+             "/Library/Audio/Plug-Ins/VST3/SC Flux Gate.vst3" \
+             "/Library/Audio/Plug-Ins/VST3/SC Seq.vst3"
    ```
+   *(For AU `.component` or Standalone `.app` files, run `xattr -cr` on those paths as well — or open **System Settings → Privacy & Security** and click **Open Anyway**.)*
 
 ---
 
