@@ -110,7 +110,7 @@ jobs:
   package-macos-suite:
     name: Package Full macOS Universal Suite
     needs: build-macos
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
