@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "../../Assets/SonicCryptLogo.h"
 
 //==============================================================================
 // HgMiniKeyboard
@@ -1394,22 +1395,9 @@ void HellgateMainContentView::paint (juce::Graphics& g)
         drawRadioactive (cx, cy, 13.5f, danceEnergy > 0.35f ? LNF::kCyberAmber : LNF::kCrimsonGlow, 0.95f);
 
         g.setColour (LNF::kCrimsonGlow);
-        g.setFont (juce::Font (juce::FontOptions (20.0f, juce::Font::bold)));
-        g.drawText ("H E L L G A T E", headerRect.getX() + 48, headerRect.getY() + 6, 175, 22, juce::Justification::centredLeft);
-        g.setColour (LNF::kCyberDim);
-        g.setFont (juce::Font (juce::FontOptions (9.5f, juce::Font::bold)));
-        g.drawText ("DARK ELECTRO // AGGROTECH", headerRect.getX() + 48, headerRect.getY() + 30, 175, 14, juce::Justification::centredLeft);
-
-        static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
-        if (scLogo.isValid())
-        {
-            g.setColour (juce::Colour (0xff090507));
-            g.fillRoundedRectangle (static_cast<float> (headerRect.getX() + 228), static_cast<float> (headerRect.getY() + 6), 174.0f, 42.0f, 4.0f);
-            g.setColour (LNF::kSteelBorder.withAlpha (0.7f));
-            g.drawRoundedRectangle (static_cast<float> (headerRect.getX() + 228), static_cast<float> (headerRect.getY() + 6), 174.0f, 42.0f, 4.0f, 1.0f);
-            g.setOpacity (1.0f);
-            g.drawImageWithin (scLogo, headerRect.getX() + 234, headerRect.getY() + 8, 162, 38, juce::RectanglePlacement::centred);
-        }
+        g.setFont (juce::Font (juce::FontOptions (20.5f, juce::Font::bold)));
+        g.drawText ("H E L L G A T E", headerRect.getX() + 48, headerRect.getY() + 4, 185, 22, juce::Justification::centredLeft);
+        SonicCrypt::drawLogo (g, juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 48), static_cast<float> (headerRect.getY() + 28), 162.0f, 18.0f), LNF::kCrimsonGlow);
     }
 
     // Meter
@@ -1802,7 +1790,7 @@ void HellgateMainContentView::resized()
     // 1. Header
     headerRect = b.removeFromTop (54); b.removeFromTop (6);
     auto hr = headerRect.reduced (10, 10);
-    hr.removeFromLeft (402);
+    hr.removeFromLeft (236);
     zoomBox.setBounds (hr.removeFromRight (66)); hr.removeFromRight (4);
     helpBtn.setBounds (hr.removeFromRight (28)); hr.removeFromRight (6);
     meterRect = hr.removeFromRight (68).expanded (0, 3); hr.removeFromRight (6);

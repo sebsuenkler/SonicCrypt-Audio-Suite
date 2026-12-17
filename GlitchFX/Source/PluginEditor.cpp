@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "../../Assets/SonicCryptLogo.h"
 
 namespace
 {
@@ -1110,29 +1111,16 @@ void GlitchMainContentView::paint (juce::Graphics& g)
     const float titleX = static_cast<float> (headerRect.getX() + 14);
     const float titleY = static_cast<float> (headerRect.getY() + 6);
     g.setFont (juce::Font (juce::FontOptions (19.5f).withStyle ("Bold")));
-    static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
-    if (scLogo.isValid())
-    {
-        g.setColour (juce::Colour (0xff0a0d14));
-        g.fillRoundedRectangle (titleX - 4.0f, static_cast<float> (headerRect.getY() + 6), 178.0f, 42.0f, 5.0f);
-        g.setColour (juce::Colour (0xff242e44));
-        g.drawRoundedRectangle (titleX - 4.0f, static_cast<float> (headerRect.getY() + 6), 178.0f, 42.0f, 5.0f, 1.0f);
-        g.setOpacity (1.0f);
-        g.drawImageWithin (scLogo, static_cast<int> (titleX + 2.0f), headerRect.getY() + 8, 166, 38, juce::RectanglePlacement::centred);
-    }
-    else
-    {
-        g.setColour (juce::Colour (0xff00e5ff));
-        g.drawText ("SONICCRYPT", juce::Rectangle<float> (titleX, titleY, 170.0f, 24.0f), juce::Justification::centredLeft);
-    }
+    SonicCrypt::drawLogo (g, juce::Rectangle<float> (titleX, titleY + 1.0f, 154.0f, 22.0f), juce::Colour (0xff00e5ff));
 
+    g.setFont (juce::Font (juce::FontOptions (19.0f).withStyle ("Bold")));
     g.setColour (juce::Colours::white);
-    g.drawText ("GLITCHFX 12X", juce::Rectangle<float> (titleX + 184.0f, titleY, 175.0f, 24.0f), juce::Justification::centredLeft);
+    g.drawText ("// GLITCHFX 12X", juce::Rectangle<float> (titleX + 158.0f, titleY, 160.0f, 24.0f), juce::Justification::centredLeft);
 
-    g.setFont (juce::Font (juce::FontOptions (10.0f)));
+    g.setFont (juce::Font (juce::FontOptions (10.2f)));
     g.setColour (juce::Colour (0xff8ca0c2));
-    g.drawText ("12-LANE MULTI-FX + GRANULAR",
-                juce::Rectangle<float> (titleX + 184.0f, titleY + 25.0f, 185.0f, 16.0f),
+    g.drawText ("12-LANE SEQUENCED MULTI-FX + GRANULAR",
+                juce::Rectangle<float> (titleX, titleY + 26.0f, 290.0f, 16.0f),
                 juce::Justification::centredLeft);
 
     // Sync Badge
@@ -1271,7 +1259,7 @@ void GlitchMainContentView::resized()
     bounds.removeFromTop (6);
 
     auto hRight = headerRect.reduced (8, 9);
-    hRight.removeFromLeft (372);
+    hRight.removeFromLeft (324);
 
     syncBadgeRect = hRight.removeFromLeft (106);
     hRight.removeFromLeft (6);

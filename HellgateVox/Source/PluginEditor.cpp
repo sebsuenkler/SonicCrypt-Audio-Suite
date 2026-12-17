@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "../../Assets/SonicCryptLogo.h"
 
 //==============================================================================
 // HgVoxPresetOverlay
@@ -349,20 +350,9 @@ void HellgateVoxContentView::paint (juce::Graphics& g)
     auto hr = headerRect.toFloat();
     g.setColour (LNF::kCarbonPanel); g.fillRoundedRectangle (hr, 4.0f);
     g.setColour (LNF::kCrimsonCore); g.drawRoundedRectangle (hr.reduced (0.5f), 4.0f, 1.3f);
-    g.setColour (LNF::kCrimsonGlow); g.setFont (juce::Font (juce::FontOptions (19.0f, juce::Font::bold)));
-    g.drawText ("H E L L G A T E   V O X", headerRect.getX() + 14, headerRect.getY() + 5, 215, 22, juce::Justification::centredLeft);
-    g.setColour (LNF::kCyberDim); g.setFont (juce::Font (juce::FontOptions (8.8f, juce::Font::bold)));
-    g.drawText ("AGGROTECH VOCAL FX & VOCODER", headerRect.getX() + 14, headerRect.getY() + 29, 215, 14, juce::Justification::centredLeft);
-    static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
-    if (scLogo.isValid())
-    {
-        g.setColour (juce::Colour (0xff090507));
-        g.fillRoundedRectangle (static_cast<float> (headerRect.getX() + 234), static_cast<float> (headerRect.getY() + 5), 166.0f, 42.0f, 4.0f);
-        g.setColour (LNF::kSteelBorder.withAlpha (0.7f));
-        g.drawRoundedRectangle (static_cast<float> (headerRect.getX() + 234), static_cast<float> (headerRect.getY() + 5), 166.0f, 42.0f, 4.0f, 1.0f);
-        g.setOpacity (1.0f);
-        g.drawImageWithin (scLogo, headerRect.getX() + 240, headerRect.getY() + 7, 154, 38, juce::RectanglePlacement::centred);
-    }
+    g.setColour (LNF::kCrimsonGlow); g.setFont (juce::Font (juce::FontOptions (19.5f, juce::Font::bold)));
+    g.drawText ("H E L L G A T E   V O X", headerRect.getX() + 14, headerRect.getY() + 3, 235, 22, juce::Justification::centredLeft);
+    SonicCrypt::drawLogo (g, juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 14), static_cast<float> (headerRect.getY() + 27), 160.0f, 18.0f), LNF::kCrimsonGlow);
 
     // Scope & GR/Peak Meter
     g.setColour (juce::Colour (0xff090608)); g.fillRoundedRectangle (scopeRect.toFloat(), 3.0f);
@@ -413,7 +403,7 @@ void HellgateVoxContentView::resized()
     auto b = getLocalBounds().reduced (10);
     headerRect = b.removeFromTop (52); b.removeFromTop (8);
     auto hr = headerRect.reduced (10, 9);
-    hr.removeFromLeft (402);
+    hr.removeFromLeft (255);
     zoomBox.setBounds (hr.removeFromRight (66)); hr.removeFromRight (4);
     helpBtn.setBounds (hr.removeFromRight (28)); hr.removeFromRight (6);
     meterRect = hr.removeFromRight (68).expanded (0, 2); hr.removeFromRight (6);

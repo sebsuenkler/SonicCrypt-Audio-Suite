@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "../../Assets/SonicCryptLogo.h"
 
 using LNF = NoctilithLookAndFeel;
 
@@ -2313,25 +2314,10 @@ void NoctilithMainContentView::paint (juce::Graphics& g)
 
     g.setFont (juce::Font (juce::FontOptions (22.0f).withStyle ("Bold")));
     g.setColour (LNF::kBoneWhite);
-    g.drawText ("NOCTILITH", juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 6), 180.0f, 24.0f),
+    g.drawText ("NOCTILITH", juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 5), 185.0f, 24.0f),
                 juce::Justification::centredLeft);
 
-    g.setFont (juce::Font (juce::FontOptions (9.8f).withStyle ("Bold")));
-    g.setColour (LNF::kBloodGlow);
-    g.drawText ("ELDRITCH DARK AMBIENT",
-                juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 33), 185.0f, 15.0f),
-                juce::Justification::centredLeft);
-
-    static const auto scLogo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
-    if (scLogo.isValid())
-    {
-        g.setColour (juce::Colour (0xff0b080e));
-        g.fillRoundedRectangle (static_cast<float> (headerRect.getX() + 214), static_cast<float> (headerRect.getY() + 7), 174.0f, 42.0f, 5.0f);
-        g.setColour (LNF::kStoneBorder);
-        g.drawRoundedRectangle (static_cast<float> (headerRect.getX() + 214), static_cast<float> (headerRect.getY() + 7), 174.0f, 42.0f, 5.0f, 1.0f);
-        g.setOpacity (1.0f);
-        g.drawImageWithin (scLogo, headerRect.getX() + 220, headerRect.getY() + 9, 162, 38, juce::RectanglePlacement::centred);
-    }
+    SonicCrypt::drawLogo (g, juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 31), 162.0f, 18.0f), LNF::kBloodGlow);
 
     // Live Voice Counter & Stereo Blood-Crimson Peak Meter in Header
     if (! meterRect.isEmpty())
@@ -2448,7 +2434,7 @@ void NoctilithMainContentView::resized()
     b.removeFromTop (8);
 
     auto hr = headerRect.reduced (10, 8);
-    hr.removeFromLeft (392);
+    hr.removeFromLeft (236);
 
     helpBtn.setBounds (hr.removeFromRight (30).reduced (0, 4));
     hr.removeFromRight (4);
