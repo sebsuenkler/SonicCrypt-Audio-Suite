@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include <JuceHeader.h>
 #include <array>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -189,6 +190,30 @@ private:
 };
 
 //==============================================================================
+// Button that starts an external file drag while the mouse is still held down
+//==============================================================================
+class HgDragButton : public juce::TextButton
+{
+public:
+    using juce::TextButton::TextButton;
+    std::function<void()> onDragStart;
+
+    void mouseDown (const juce::MouseEvent& e) override { dragStarted = false; juce::TextButton::mouseDown (e); }
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (dragStarted) return;
+        juce::TextButton::mouseDrag (e);
+        if (e.getDistanceFromDragStart() < 5) return;
+        dragStarted = true;
+        setState (juce::Button::buttonNormal);
+        if (onDragStart) onDragStart();
+    }
+
+private:
+    bool dragStarted = false;
+};
+
+//==============================================================================
 // Interactive Mini Keyboard
 //==============================================================================
 class HgMiniKeyboard : public juce::Component
@@ -199,7 +224,7 @@ public:
         octDownBtn.onClick = [this]() { baseOctave = juce::jmax (0, baseOctave - 1); repaint(); };
         octUpBtn.onClick   = [this]() { baseOctave = juce::jmin (5, baseOctave + 1); repaint(); };
         panicBtn.setColour (juce::TextButton::buttonColourId, HellgateLookAndFeel::kDarkCrimson);
-        panicBtn.onClick   = [this]() { for (int n = 0; n < 128; ++n) processor.pushUiMidiNote (n, false); };
+        panicBtn.onClick   = [this]() { processor.requestPanic(); };
         addAndMakeVisible (octDownBtn); addAndMakeVisible (octUpBtn); addAndMakeVisible (panicBtn);
     }
     void paint (juce::Graphics& g) override;
@@ -459,7 +484,7 @@ private:
     LabeledKnob   glitchStepsKnob, glitchMixKnob;
     juce::TextButton gPre1 { "CLASSIC 16" }, gPre2 { "STUTTER" }, gPre3 { "OFFBEAT" }, gPre4 { "SYNCOPATED" }, gPreRnd { "RND GATE" };
     juce::TextButton sPre1 { "PHRYGIAN" }, sPre2 { "GOTHIC" }, sPre3 { "EBM OCT" }, sPre4 { "ACID 303" }, sPreRnd { "RND SEQ" };
-    juce::TextButton seqDragMidiBtn { "DRAG MIDI" };
+    HgDragButton seqDragMidiBtn { "DRAG MIDI" };
     juce::TextButton glPre1 { "STUTTER" }, glPre2 { "BRUTAL" }, glPre3 { "REV/TAPE" }, glPre4 { "CHOP" }, glPreRnd { "RND GLITCH" };
     HgTranceGateGrid gateGrid;
     HgSynthSeqGrid   synthSeqGrid;
@@ -468,7 +493,7 @@ private:
     // Tab 3: 8-Part Aggrotech Drums + 8x16 Matrix
     LabeledToggle drumSeqOnTog, drumKeyTrigTog, drumLockTog;
     juce::TextButton dPat1 { "STOMP 4/4" }, dPat2 { "EBM DRIVE" }, dPat3 { "INDUSTRIAL" }, dPat4 { "HARD 4/4" }, dPatRnd { "RND BEAT" }, dKitRnd { "RND KIT" };
-    juce::TextButton dragMidiBtn { "DRAG MIDI" };
+    HgDragButton dragMidiBtn { "DRAG MIDI" };
     struct DrumPadUI
     {
         juce::TextButton trigBtn, rndBtn { "R" }, muteBtn { "M" }, soloBtn { "S" };

@@ -397,7 +397,7 @@ HgPresetOverlay::HgPresetOverlay (HellgateAudioProcessor& p, std::function<void(
     saveBtn.setTooltip ("Save current sound as a .hgate User Preset");
     saveBtn.onClick = [this]()
     {
-        auto nm = saveNameBox.getText().trim(); if (nm.isEmpty()) nm = Hellgate::PresetManager::generateCyberName();
+        auto nm = saveNameBox.getText().trim(); if (nm.isEmpty()) nm = Hellgate::PresetManager::generateUnusedCyberName();
         if (processor.saveHellgatePreset (nm, saveCatBox.getText(), { "Hellectro", "User" }, false))
         {
             statusLabel.setText ("Saved: " + nm + ".hgate", juce::dontSendNotification);
@@ -836,7 +836,7 @@ HellgateMainContentView::HellgateMainContentView (HellgateAudioProcessor& p, std
     wireSP (sPre1, 0); wireSP (sPre2, 1); wireSP (sPre3, 2); wireSP (sPre4, 3); wireSP (sPreRnd, -1);
 
     seqDragMidiBtn.setColour (juce::TextButton::buttonColourId, LNF::kCrimsonCore);
-    seqDragMidiBtn.onClick = [this]()
+    seqDragMidiBtn.onDragStart = [this]()
     {
         auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Hellgate_Dark_Sequence.mid");
         tmp.deleteFile();
@@ -876,7 +876,7 @@ HellgateMainContentView::HellgateMainContentView (HellgateAudioProcessor& p, std
     addAndMakeVisible (dKitRnd);
 
     dragMidiBtn.setColour (juce::TextButton::buttonColourId, LNF::kCrimsonCore);
-    dragMidiBtn.onClick = [this]()
+    dragMidiBtn.onDragStart = [this]()
     {
         auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("Hellgate_Aggrotech_Beat.mid");
         tmp.deleteFile();
@@ -1201,6 +1201,7 @@ void HellgateMainContentView::refreshHeaderLabels()
 {
     presetBarBtn.setButtonText ("PRESETS // " + processor.getCurrentPresetName() + "  [" + processor.getCurrentPresetCategory() + "]");
     undoBtn.setEnabled (processor.canUndo());
+    abToggleBtn.setButtonText (processor.isSlotBActive() ? "A/B: B" : "A/B: A");
 }
 
 void HellgateMainContentView::selectTab (int idx)
@@ -1291,6 +1292,7 @@ void HellgateMainContentView::updateZoomBox (float scale) { zoomBox.setSelectedI
 
 void HellgateMainContentView::tickUI()
 {
+    refreshHeaderLabels();
     if (quickSaveFlash > 0 && --quickSaveFlash == 0) quickSaveBtn.setButtonText ("SAVE");
     const bool ml = processor.isMidiLearnActive();
     midiLearnBannerBtn.setVisible (ml);

@@ -15,6 +15,23 @@ namespace Hellgate
 static constexpr int kNumDrumPads = 8;
 static constexpr int kNumSeqSteps = 16;
 
+// Files written by earlier versions can hold several generations of the same element: the last one is the newest.
+inline juce::XmlElement* getLastChildByName (const juce::XmlElement& parent, juce::StringRef tag) noexcept
+{
+    auto* found = parent.getChildByName (tag);
+    for (auto* e = found; e != nullptr; e = e->getNextElementWithTagName (tag)) found = e;
+    return found;
+}
+
+// Only the parameters belong into the APVTS tree; anything else would be saved again as a stale duplicate.
+inline juce::ValueTree getParameterState (const juce::XmlElement& xml)
+{
+    auto vt = juce::ValueTree::fromXml (xml);
+    for (int i = vt.getNumChildren(); --i >= 0;)
+        if (! vt.getChild (i).hasType ("PARAM")) vt.removeChild (i, nullptr);
+    return vt;
+}
+
 inline const juce::StringArray& getDrumPadNames()
 {
     static const juce::StringArray names {
@@ -822,7 +839,7 @@ public:
 
     void readFromXml (const juce::XmlElement& parent)
     {
-        if (const auto* el = parent.getChildByName ("HellgateTranceGate"))
+        if (const auto* el = getLastChildByName (parent, "HellgateTranceGate"))
         {
             const auto s = el->getStringAttribute ("steps");
             if (s.length() == 16)
@@ -946,7 +963,7 @@ public:
 
     void readFromXml (const juce::XmlElement& parent)
     {
-        if (const auto* el = parent.getChildByName ("HellgateSynthSeq"))
+        if (const auto* el = getLastChildByName (parent, "HellgateSynthSeq"))
             for (const auto* st : el->getChildWithTagNameIterator ("S"))
                 setStep (st->getIntAttribute ("i", -1), st->getIntAttribute ("g", 1) != 0,
                          st->getIntAttribute ("p", 0), st->getIntAttribute ("a", 0) != 0);
@@ -1029,7 +1046,7 @@ public:
             if (std::abs (env - sustain) < 1e-4f) { env = sustain; state = Sustain; }
             return env;
         }
-        if (state == Sustain) return sustain;
+        if (state == Sustain) { env = sustain; return env; }
         // Release
         env *= relCoeff;
         if (env < 1.5e-4f) { env = 0.0f; state = Idle; }
@@ -1104,6 +1121,7 @@ public:
     bool     isActive() const noexcept    { return active; }
     float    getEnvLevel() const noexcept { return active ? ampEnv.getLevel() : 0.0f; }
     int      getMidiNote() const noexcept { return midiNote; }
+    float    getVelocity() const noexcept { return velocity; }
     uint64_t getAge() const noexcept      { return age; }
 
     void renderSample (float& outL, float& outR, const SynthParams& p) noexcept
@@ -1125,7 +1143,7 @@ public:
 
         // Dedicated Mod Envelope routing (12 targets!)
         float meCut = 0.0f, meRes = 0.0f, mePit = 0.0f, meOsc2Pit = 0.0f;
-        float meWt1 = 0.0f, meWt2 = 0.0f, meWarp = 0.0f, mePan = 0.0f, meFm = 0.0f, meDet = 0.0f;
+        float meWt1 = 0.0f, meWt2 = 0.0f, meWarp = 0.0f, mePan = 0.0f, meFm = 0.0f, meDet = 0.0f, meAmp = 1.0f;
         const float meVal = mEnv * p.modEnvAmt;
         if      (p.modEnvDest == 1)  meCut     = meVal * 4.2f;
         else if (p.modEnvDest == 2)  meRes     = meVal * 2.2f;
@@ -1134,6 +1152,7 @@ public:
         else if (p.modEnvDest == 5)  meWt1     = meVal * 0.85f;
         else if (p.modEnvDest == 6)  meWt2     = meVal * 0.85f;
         else if (p.modEnvDest == 7)  meWarp    = meVal * 0.85f;
+        else if (p.modEnvDest == 8)  meAmp     = juce::jlimit (0.0f, 2.0f, 1.0f + meVal);
         else if (p.modEnvDest == 9)  mePan     = meVal * 0.85f;
         else if (p.modEnvDest == 10) meFm      = meVal * 0.65f;
         else if (p.modEnvDest == 11) meDet     = meVal * 0.55f;
@@ -1224,7 +1243,7 @@ public:
         const float pL = 1.0f - juce::jmax (0.0f,  pan * 0.7f);
         const float pR = 1.0f - juce::jmax (0.0f, -pan * 0.7f);
         // Commercial Sylenth1 / Serum 2 studio level (~ -10 dBFS single note, clean headroom on held notes & chords!)
-        const float g = aEnv * velocity * p.modAmpMul * (is303 ? (0.66f + acidAccent * 0.10f) : 0.54f);
+        const float g = aEnv * velocity * p.modAmpMul * meAmp * (is303 ? (0.66f + acidAccent * 0.10f) : 0.54f);
         outL += fL * g * pL;
         outR += fR * g * pR;
     }
@@ -1573,7 +1592,8 @@ public:
             const int div = (mode == 1) ? 1 : (mode == 2 ? 2 : 4);
             const int repLen = juce::jmax (32, stLen / div);
             const int posInRep = stepSampleCount % repLen;
-            const int rIdx = (sliceStart + posInRep) & kBufMask;
+            // 1/16 fills the whole step, so it repeats the previous step; the shorter ones loop the start of this step
+            const int rIdx = (sliceStart - (mode == 1 ? repLen : 0) + posInRep) & kBufMask;
             // Smooth 32-sample edge fade to prevent clicks
             const float fade = (posInRep < 32) ? (static_cast<float> (posInRep) / 32.0f)
                              : ((repLen - posInRep < 32) ? (static_cast<float> (repLen - posInRep) / 32.0f) : 1.0f);
@@ -1602,12 +1622,12 @@ public:
         else if (mode == 6) // Tape-Stop Pitch-Down Brake!
         {
             tapeSpeed = juce::jmax (0.08, 1.0 - static_cast<double> (stepSampleCount) / static_cast<double> (stLen) * 0.92);
-            tapeReadOffset += tapeSpeed;
             const int r0 = (sliceStart + static_cast<int> (tapeReadOffset)) & kBufMask;
             const int r1 = (r0 + 1) & kBufMask;
             const float fr = static_cast<float> (tapeReadOffset - std::floor (tapeReadOffset));
             gl = bufL[static_cast<size_t> (r0)] + fr * (bufL[static_cast<size_t> (r1)] - bufL[static_cast<size_t> (r0)]);
             gr = bufR[static_cast<size_t> (r0)] + fr * (bufR[static_cast<size_t> (r1)] - bufR[static_cast<size_t> (r0)]);
+            tapeReadOffset += tapeSpeed; // after reading, so the tape never runs ahead of the recording
         }
         else if (mode == 7) // Sharp Hard Gate / Mute Chop
         {
@@ -1635,7 +1655,7 @@ public:
 
     void readFromXml (const juce::XmlElement& parent)
     {
-        if (const auto* el = parent.getChildByName ("HellgateGlitchSeq"))
+        if (const auto* el = getLastChildByName (parent, "HellgateGlitchSeq"))
         {
             const auto s = el->getStringAttribute ("steps");
             if (s.length() == 16)
@@ -1773,7 +1793,7 @@ public:
 
     void readFromXml (const juce::XmlElement& parent)
     {
-        if (const auto* el = parent.getChildByName ("HellgateDrumSeq"))
+        if (const auto* el = getLastChildByName (parent, "HellgateDrumSeq"))
             for (int p = 0; p < kNumDrumPads; ++p)
             {
                 const auto bits = el->getStringAttribute ("p" + juce::String (p));
@@ -2096,17 +2116,20 @@ public:
         }
     };
 
-    void prepare (double sr)
+    void prepare (double sr, int maxBlock)
     {
         sampleRate = (sr > 1000.0) ? sr : 44100.0;
-        dlyL.assign (kDlyBufSize, 0.0f);
-        dlyR.assign (kDlyBufSize, 0.0f);
-        chBufL.assign (4096, 0.0f);
-        chBufR.assign (4096, 0.0f);
+        int dlySize = 262144; // 5.4 s or more at every sample rate (1/1 down to 44 BPM)
+        while (dlySize < static_cast<int> (sampleRate * 5.4)) dlySize <<= 1;
+        dlyMask = dlySize - 1;
+        dlyL.assign (static_cast<size_t> (dlySize), 0.0f);
+        dlyR.assign (static_cast<size_t> (dlySize), 0.0f);
+        chBufL.assign (8192, 0.0f);
+        chBufR.assign (8192, 0.0f);
         shimBufL.assign (8192, 0.0f);
         shimBufR.assign (8192, 0.0f);
-        revTmpL.assign (2048, 0.0f);
-        revTmpR.assign (2048, 0.0f);
+        revTmpL.assign (static_cast<size_t> (juce::jmax (2048, maxBlock)), 0.0f);
+        revTmpR.assign (static_cast<size_t> (juce::jmax (2048, maxBlock)), 0.0f);
         dlyW = chW = shimW = 0;
         chPh = shimPh = dlyModPh = 0.0;
         dlyTimeSmp = 0.0f; dlyDuckEnv = 0.0f;
@@ -2153,7 +2176,7 @@ public:
         const float srF = static_cast<float> (sampleRate);
         const float distGain = std::pow (10.0f, distDriveDb / 20.0f);
         const float masterG  = std::pow (10.0f, masterGainDb / 20.0f);
-        const float targetDlySmp = juce::jlimit (32.0f, static_cast<float> (kDlyBufSize - 64), delayMs * 0.001f * srF);
+        const float targetDlySmp = juce::jlimit (32.0f, static_cast<float> (dlyMask - 63), delayMs * 0.001f * srF);
         if (dlyTimeSmp < 1.0f) dlyTimeSmp = targetDlySmp;
 
         const float dlyTimeA = 1.0f - std::exp (-1.0f / (0.032f * srF));
@@ -2311,7 +2334,7 @@ public:
                 l = l * chDry + cL * chWet;
                 r = r * chDry + cR * chWet;
             }
-            chW = (chW + 1) & 4095;
+            chW = (chW + 1) & 8191;
 
             // 3. Beat-Locked Modulated Tape Ping-Pong Delay (Cubic Hermite + Soft Saturation + Dynamic Ducking!)
             dlyTimeSmp += dlyTimeA * (targetDlySmp - dlyTimeSmp);
@@ -2353,7 +2376,7 @@ public:
                 dlyR[static_cast<size_t> (dlyW)] = 0.0f;
                 dlyDuckEnv *= 0.995f;
             }
-            dlyW = (dlyW + 1) & kDlyMask;
+            dlyW = (dlyW + 1) & dlyMask;
 
             L[i] = l; R[i] = r;
 
@@ -2519,8 +2542,11 @@ public:
 
                 const float ottL = (loL * ottLo + midL * ottMid + hiL * ottHi) * 1.06f;
                 const float ottR = (loR * ottLo + midR * ottMid + hiR * ottHi) * 1.06f;
-                l = l + (ottL - l) * pumpAmt;
-                r = r + (ottR - r) * pumpAmt;
+                // Blend against the band sum, which has the same phase: the raw input would cancel at 120 Hz & 2.5 kHz
+                const float dryL = loL + midL + hiL;
+                const float dryR = loR + midR + hiR;
+                l = dryL + (ottL - dryL) * pumpAmt;
+                r = dryR + (ottR - dryR) * pumpAmt;
             }
             // 100% Transparent Linear Studio Output + Zero-Overshoot Brickwall Safety Limiter (0% digital clipping!)
             l *= masterG;
@@ -2539,8 +2565,7 @@ public:
     }
 
 private:
-    static constexpr int kDlyBufSize = 262144;
-    static constexpr int kDlyMask    = kDlyBufSize - 1;
+    int dlyMask = 262143;
     double sampleRate = 44100.0;
     std::vector<float> dlyL, dlyR, chBufL, chBufR, shimBufL, shimBufR, revTmpL, revTmpR;
     int dlyW = 0, chW = 0, shimW = 0;

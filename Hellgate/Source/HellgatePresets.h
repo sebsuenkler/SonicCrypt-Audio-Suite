@@ -710,6 +710,15 @@ public:
              + juce::String (kNoun[std::uniform_int_distribution<int> (0, 14) (rng)]);
     }
 
+    // Generated name whose preset file does not exist yet, so a quick save never replaces another preset
+    static juce::String generateUnusedCyberName()
+    {
+        const auto base = generateCyberName();
+        auto name = base;
+        for (int n = 2; getPresetsDir().getChildFile (name + ".hgate").exists(); ++n) name = base + " " + juce::String (n);
+        return name;
+    }
+
     std::vector<PresetEntry> scanAllPresets() const
     {
         std::vector<PresetEntry> list;
@@ -730,7 +739,7 @@ public:
             e.name = file.getFileNameWithoutExtension();
             e.category = "Brutal Leads & Saws";
             if (auto xml = juce::XmlDocument::parse (file))
-                if (const auto* m = xml->getChildByName ("HellgateMeta"))
+                if (const auto* m = getLastChildByName (*xml, "HellgateMeta"))
                 {
                     if (m->getStringAttribute ("name").isNotEmpty()) e.name = m->getStringAttribute ("name");
                     if (m->getStringAttribute ("category").isNotEmpty()) e.category = m->getStringAttribute ("category");
@@ -749,7 +758,7 @@ public:
         if (! file.existsAsFile()) return false;
         if (auto xml = juce::XmlDocument::parse (file))
         {
-            auto* m = xml->getChildByName ("HellgateMeta");
+            auto* m = getLastChildByName (*xml, "HellgateMeta");
             if (m == nullptr) m = xml->createNewChildElement ("HellgateMeta");
             m->setAttribute ("favorite", (m->getIntAttribute ("favorite", 0) != 0) ? 0 : 1);
             return xml->writeTo (file);
@@ -762,7 +771,7 @@ public:
         if (! file.existsAsFile()) return false;
         if (auto xml = juce::XmlDocument::parse (file))
         {
-            auto* m = xml->getChildByName ("HellgateMeta");
+            auto* m = getLastChildByName (*xml, "HellgateMeta");
             if (m == nullptr) m = xml->createNewChildElement ("HellgateMeta");
             if (newCat.isNotEmpty() && newCat != "All") m->setAttribute ("category", newCat);
             m->setAttribute ("tags", newTags.joinIntoString (","));

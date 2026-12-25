@@ -8,6 +8,13 @@ HellgateAudioProcessor::HellgateAudioProcessor()
     for (auto& a : ccParamMap) a.store (nullptr, std::memory_order_relaxed);
     for (auto& n : liveActiveNotes) n.store (false, std::memory_order_relaxed);
     for (auto& f : livePadFlash) f.store (0.0f, std::memory_order_relaxed);
+    for (int d = 0; d < Hellgate::kNumDrumPads; ++d)
+    {
+        const juce::String pfx = "D" + juce::String (d) + "_";
+        auto raw = [this, &pfx] (const char* id) { return apvts.getRawParameterValue (pfx + id); };
+        drumRaw[static_cast<size_t> (d)] = { raw ("model"), raw ("mute"), raw ("solo"), raw ("pitch"), raw ("decay"), raw ("tone"), raw ("drive"), raw ("level"), raw ("pan") };
+    }
+    heldMidiNotes.reserve (128);
     loadFactoryPreset (0);
 }
 
@@ -190,7 +197,7 @@ bool HellgateAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts)
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void HellgateAudioProcessor::prepareToPlay (double sampleRate, int)
+void HellgateAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = (sampleRate > 1000.0) ? sampleRate : 44100.0;
     for (int i = 0; i < kMaxVoices; ++i)
@@ -199,11 +206,34 @@ void HellgateAudioProcessor::prepareToPlay (double sampleRate, int)
         drumVoices[static_cast<size_t> (d)].prepare (currentSampleRate, d);
     tranceGate.prepare (currentSampleRate);
     glitchSeq.prepare (currentSampleRate);
-    masterFx.prepare (currentSampleRate);
+    masterFx.prepare (currentSampleRate, samplesPerBlock);
     heldMidiNotes.clear();
     activeSeqNote = -1;
     gatePpqAccum = seqPpqAccum = drumPpqAccum = glitchPpqAccum = duckPpqAccum = 0.0;
     lastSeqStep = lastDrumStep = -1;
+    lastNoteMode = -1;
+    modAmpSmooth = -1.0f;
+}
+
+double HellgateAudioProcessor::getTailLengthSeconds() const
+{
+    auto raw = [this] (const char* pid) { return static_cast<double> (apvts.getRawParameterValue (pid)->load()); };
+    double tail = 2.1 * raw ("ampR"); // Release runs down to -76 dB
+    if (raw ("delayMix") + raw ("macroSpace") > 0.5) // Ping-pong: one feedback round takes two delay times, down to -60 dB
+    {
+        const double dawBpm = getLiveDawBpm();
+        const double bpm = (raw ("dawSync") > 0.5 && dawBpm > 20.0) ? dawBpm : raw ("manualBpm");
+        const double t = raw ("delaySync") > 0.5 ? Hellgate::divisionToBeats (static_cast<int> (raw ("delayDiv"))) * 60.0 / bpm
+                                                 : raw ("delayMs") * 0.001;
+        const double fb = juce::jlimit (0.0, 0.90, raw ("delayFb") * 0.01);
+        tail += 2.0 * t * (1.0 - 6.91 / std::log (juce::jlimit (0.001, 0.95, fb * juce::jmax (0.48, fb) * 0.955)));
+    }
+    if (raw ("revMix") + raw ("macroSpace") > 0.5) // One tank half: about 0.37 s * scale, two decay stages
+    {
+        const double sz = raw ("revSize") * 0.01;
+        tail += 0.48 * (0.62 + 0.56 * sz) * (1.0 - 6.91 / (2.0 * std::log (0.36 + 0.535 * std::pow (sz, 0.78))));
+    }
+    return juce::jlimit (4.0, 60.0, tail);
 }
 
 void HellgateAudioProcessor::triggerSynthNoteOn (int note, float vel, const Hellgate::SynthParams& sp, bool monoMode, bool isLegato)
@@ -244,9 +274,9 @@ void HellgateAudioProcessor::handleDrumHit (int padIdx, float vel)
     if (padIdx < 0 || padIdx >= Hellgate::kNumDrumPads) return;
     bool anySolo = false;
     for (int d = 0; d < Hellgate::kNumDrumPads; ++d)
-        if (apvts.getRawParameterValue ("D" + juce::String (d) + "_solo")->load() > 0.5f) { anySolo = true; break; }
-    const bool muted = apvts.getRawParameterValue ("D" + juce::String (padIdx) + "_mute")->load() > 0.5f;
-    const bool solo  = apvts.getRawParameterValue ("D" + juce::String (padIdx) + "_solo")->load() > 0.5f;
+        if (drumRaw[static_cast<size_t> (d)].solo->load() > 0.5f) { anySolo = true; break; }
+    const bool muted = drumRaw[static_cast<size_t> (padIdx)].mute->load() > 0.5f;
+    const bool solo  = drumRaw[static_cast<size_t> (padIdx)].solo->load() > 0.5f;
     if (muted || (anySolo && ! solo)) return;
 
     // Closed Hat (pad 3) chokes Open Hat (pad 4)!
@@ -289,6 +319,12 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         trig (s1, n1); trig (s2, n2);
         uiPadFifo.finishedRead (n1 + n2);
     }
+    if (panicRequested.exchange (false, std::memory_order_acq_rel))
+    {
+        heldMidiNotes.clear();
+        triggerSynthNoteOff (-1);
+        activeSeqNote = -1;
+    }
 
     // MIDI Learn, Pitch Bend Wheel & CC1 Mod Wheel
     const bool lfo1Retrig = apvts.getRawParameterValue ("lfo1Retrig")->load() > 0.5f;
@@ -299,11 +335,6 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         if (m.isPitchWheel())
         {
             pitchBendNorm = static_cast<float> (m.getPitchWheelValue() - 8192) / 8192.0f;
-        }
-        else if (m.isNoteOn())
-        {
-            if (lfo1Retrig) lfoPhase = 0.0;
-            if (lfo2Retrig) lfo2Phase = 0.0;
         }
         else if (m.isController())
         {
@@ -343,18 +374,16 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     const bool lfo1Sync = apvts.getRawParameterValue ("lfoSync")->load() > 0.5f;
     const double lfo1Hz = lfo1Sync ? (bpm / 60.0) / Hellgate::divisionToBeats (static_cast<int> (apvts.getRawParameterValue ("lfoDiv")->load()))
                                    : static_cast<double> (apvts.getRawParameterValue ("lfoRate")->load());
-    lfoPhase += lfo1Hz * static_cast<double> (numSamples) / currentSampleRate;
-    if (lfoPhase >= 1.0) { lfoPhase -= std::floor (lfoPhase); lfo1Sh = nextSh(); }
-    const float lfo1Val = Hellgate::evalLfoWave (lfoPhase, static_cast<int> (apvts.getRawParameterValue ("lfo1Wave")->load()), lfo1Sh);
-    liveLfo1.store (lfo1Val, std::memory_order_relaxed);
+    const double lfo1Inc = lfo1Hz / currentSampleRate;
+    const int    lfo1Wave = static_cast<int> (apvts.getRawParameterValue ("lfo1Wave")->load());
+    float lfo1Val = 0.0f;
 
     const bool lfo2Sync = apvts.getRawParameterValue ("lfo2Sync")->load() > 0.5f;
     const double lfo2Hz = lfo2Sync ? (bpm / 60.0) / Hellgate::divisionToBeats (static_cast<int> (apvts.getRawParameterValue ("lfo2Div")->load()))
                                    : static_cast<double> (apvts.getRawParameterValue ("lfo2Rate")->load());
-    lfo2Phase += lfo2Hz * static_cast<double> (numSamples) / currentSampleRate;
-    if (lfo2Phase >= 1.0) { lfo2Phase -= std::floor (lfo2Phase); lfo2Sh = nextSh(); }
-    const float lfo2Val = Hellgate::evalLfoWave (lfo2Phase, static_cast<int> (apvts.getRawParameterValue ("lfo2Wave")->load()), lfo2Sh);
-    liveLfo2.store (lfo2Val, std::memory_order_relaxed);
+    const double lfo2Inc = lfo2Hz / currentSampleRate;
+    const int    lfo2Wave = static_cast<int> (apvts.getRawParameterValue ("lfo2Wave")->load());
+    float lfo2Val = 0.0f;
 
     // Synth Params & Full 12-Target Modulation Matrix
     Hellgate::SynthParams sp;
@@ -429,10 +458,14 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         else if (dest == 11) sp.modDetuneAdd += m * 0.45f;
     };
 
-    applyMod (static_cast<int> (apvts.getRawParameterValue ("lfo1Dest1")->load()), lfo1Val, apvts.getRawParameterValue ("lfoAmt")->load() * 0.01f * lfo1Boost);
-    applyMod (static_cast<int> (apvts.getRawParameterValue ("lfo1Dest2")->load()), lfo1Val, apvts.getRawParameterValue ("lfoPitchAmt")->load() * 0.01f * lfo1Boost);
-    applyMod (static_cast<int> (apvts.getRawParameterValue ("lfo2Dest1")->load()), lfo2Val, apvts.getRawParameterValue ("lfo2Amt1")->load() * 0.01f);
-    applyMod (static_cast<int> (apvts.getRawParameterValue ("lfo2Dest2")->load()), lfo2Val, apvts.getRawParameterValue ("lfo2Amt2")->load() * 0.01f);
+    const int   lfo1DestA = static_cast<int> (apvts.getRawParameterValue ("lfo1Dest1")->load());
+    const int   lfo1DestB = static_cast<int> (apvts.getRawParameterValue ("lfo1Dest2")->load());
+    const int   lfo2DestA = static_cast<int> (apvts.getRawParameterValue ("lfo2Dest1")->load());
+    const int   lfo2DestB = static_cast<int> (apvts.getRawParameterValue ("lfo2Dest2")->load());
+    const float lfo1AmtA  = apvts.getRawParameterValue ("lfoAmt")->load() * 0.01f * lfo1Boost;
+    const float lfo1AmtB  = apvts.getRawParameterValue ("lfoPitchAmt")->load() * 0.01f * lfo1Boost;
+    const float lfo2AmtA  = apvts.getRawParameterValue ("lfo2Amt1")->load() * 0.01f;
+    const float lfo2AmtB  = apvts.getRawParameterValue ("lfo2Amt2")->load() * 0.01f;
 
     // 4 Automatable Performance Macros (DARK<->COLD, AGGRO, MOTION, SPACE)
     const float macDC  = apvts.getRawParameterValue ("macroDarkCold")->load() * 0.01f; // -1..+1
@@ -441,29 +474,54 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     const float macSpc = apvts.getRawParameterValue ("macroSpace")->load() * 0.01f;    // 0..1
 
     // Apply Macros to Synth Engine
-    sp.modLpfOct  += macDC * 1.85f + lfo1Val * macMot * 1.15f;
-    sp.modWt1Add  += macDC * 0.30f + lfo2Val * macMot * 0.35f;
-    sp.modWarpAdd += macAgg * 0.42f;
     sp.fltDrive    = juce::jlimit (0.0f, 1.0f, sp.fltDrive + macAgg * 0.45f);
     sp.fmAmt       = juce::jlimit (0.0f, 1.0f, sp.fmAmt + macAgg * 0.25f);
 
-    if      (mwDest == 0) sp.modLpfOct    += mwEff * 3.2f;
-    else if (mwDest == 1) sp.modPitchSemi += lfo1Val * mwEff * 2.0f;
-    else if (mwDest == 3) sp.modWt1Add    += mwEff * 0.85f;
-    else if (mwDest == 4) sp.modFmAdd     += mwEff * 0.60f;
+    // LFO values and everything they modulate, refreshed every kModInterval samples in the render loop
+    constexpr int kModInterval = 32;
+    int   modCountdown = 0;
+    float ampStep = 0.0f, panStep = 0.0f;
+    auto updateModulation = [&]
+    {
+        lfo1Val = Hellgate::evalLfoWave (lfoPhase,  lfo1Wave, lfo1Sh);
+        lfo2Val = Hellgate::evalLfoWave (lfo2Phase, lfo2Wave, lfo2Sh);
+
+        sp.modLpfOct = sp.modResAdd = sp.modPitchSemi = sp.modOsc2Semi = 0.0f;
+        sp.modWt1Add = sp.modWt2Add = sp.modWarpAdd = sp.modDetuneAdd = sp.modPanAdd = sp.modFmAdd = 0.0f;
+        sp.modAmpMul = 1.0f;
+        applyMod (lfo1DestA, lfo1Val, lfo1AmtA);
+        applyMod (lfo1DestB, lfo1Val, lfo1AmtB);
+        applyMod (lfo2DestA, lfo2Val, lfo2AmtA);
+        applyMod (lfo2DestB, lfo2Val, lfo2AmtB);
+
+        sp.modLpfOct  += macDC * 1.85f + lfo1Val * macMot * 1.15f;
+        sp.modWt1Add  += macDC * 0.30f + lfo2Val * macMot * 0.35f;
+        sp.modWarpAdd += macAgg * 0.42f;
+
+        if      (mwDest == 0) sp.modLpfOct    += mwEff * 3.2f;
+        else if (mwDest == 1) sp.modPitchSemi += lfo1Val * mwEff * 2.0f;
+        else if (mwDest == 3) sp.modWt1Add    += mwEff * 0.85f;
+        else if (mwDest == 4) sp.modFmAdd     += mwEff * 0.60f;
+
+        // Tremolo and pan would click in steps: ramp them per sample up to the next refresh
+        if (modAmpSmooth < 0.0f) { modAmpSmooth = sp.modAmpMul; modPanSmooth = sp.modPanAdd; }
+        ampStep = (sp.modAmpMul - modAmpSmooth) / static_cast<float> (kModInterval);
+        panStep = (sp.modPanAdd - modPanSmooth) / static_cast<float> (kModInterval);
+        modCountdown = kModInterval;
+    };
 
     // Drum Params
     std::array<Hellgate::AggroDrumParams, Hellgate::kNumDrumPads> dp;
     for (int d = 0; d < Hellgate::kNumDrumPads; ++d)
     {
-        const juce::String pfx = "D" + juce::String (d) + "_";
-        dp[static_cast<size_t> (d)].model = static_cast<int> (apvts.getRawParameterValue (pfx + "model")->load());
-        dp[static_cast<size_t> (d)].pitch = apvts.getRawParameterValue (pfx + "pitch")->load() * 0.01f;
-        dp[static_cast<size_t> (d)].decay = apvts.getRawParameterValue (pfx + "decay")->load() * 0.01f;
-        dp[static_cast<size_t> (d)].tone  = apvts.getRawParameterValue (pfx + "tone")->load()  * 0.01f;
-        dp[static_cast<size_t> (d)].drive = apvts.getRawParameterValue (pfx + "drive")->load() * 0.01f;
-        dp[static_cast<size_t> (d)].level = apvts.getRawParameterValue (pfx + "level")->load() * 0.01f;
-        dp[static_cast<size_t> (d)].pan   = apvts.getRawParameterValue (pfx + "pan")->load()   * 0.01f;
+        const auto& raw = drumRaw[static_cast<size_t> (d)];
+        dp[static_cast<size_t> (d)].model = static_cast<int> (raw.model->load());
+        dp[static_cast<size_t> (d)].pitch = raw.pitch->load() * 0.01f;
+        dp[static_cast<size_t> (d)].decay = raw.decay->load() * 0.01f;
+        dp[static_cast<size_t> (d)].tone  = raw.tone->load()  * 0.01f;
+        dp[static_cast<size_t> (d)].drive = raw.drive->load() * 0.01f;
+        dp[static_cast<size_t> (d)].level = raw.level->load() * 0.01f;
+        dp[static_cast<size_t> (d)].pan   = raw.pan->load()   * 0.01f;
         const float fl = livePadFlash[static_cast<size_t> (d)].load (std::memory_order_relaxed);
         if (fl > 0.001f) livePadFlash[static_cast<size_t> (d)].store (fl * 0.85f, std::memory_order_relaxed);
     }
@@ -491,6 +549,15 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     const double glitchBeats   = Hellgate::divisionToBeats (static_cast<int> (apvts.getRawParameterValue ("glitchDiv")->load()));
     const int    glitchSteps   = juce::jlimit (2, 16, static_cast<int> (apvts.getRawParameterValue ("glitchSteps")->load()));
     const float glitchMix      = apvts.getRawParameterValue ("glitchMix")->load() * 0.01f;
+
+    // Notes are released by the routing they were started with, so end them when Kit, Seq/Arp or Chord mode changes
+    const int noteMode = kitMode ? 1 : ((arpOn || seqOn) ? 2 : 3 + chordMode);
+    if (lastNoteMode >= 0 && noteMode != lastNoteMode)
+    {
+        triggerSynthNoteOff (-1);
+        activeSeqNote = -1;
+    }
+    lastNoteMode = noteMode;
 
     auto triggerChordOn = [&] (int root, float vel, bool leg)
     {
@@ -526,6 +593,8 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             {
                 const int note = msg.getNoteNumber();
                 const float vel = msg.getFloatVelocity();
+                if (lfo1Retrig) { lfoPhase  = 0.0; modCountdown = 0; }
+                if (lfo2Retrig) { lfo2Phase = 0.0; modCountdown = 0; }
                 const bool wasEmpty = heldMidiNotes.empty();
                 // Retrigger on fresh note OR overlapping DAW/Renoise note (>45ms after previous note-on, so chords stay grouped!)
                 const bool shouldRetrig = wasEmpty || (samplesSinceLastNoteOn > static_cast<uint64_t> (currentSampleRate * 0.045));
@@ -576,7 +645,14 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                     else
                     {
                         if (monoLegato && chordMode == 0 && ! heldMidiNotes.empty())
-                            triggerSynthNoteOn (heldMidiNotes.back(), 0.85f, sp, true, true);
+                        {
+                            // Back to the last held key at the current level; releasing a silent key changes nothing
+                            const int back = heldMidiNotes.back();
+                            const bool sounding = voices[0].isActive();
+                            if (! (sounding && voices[0].getMidiNote() == back))
+                                triggerSynthNoteOn (back, sounding ? voices[0].getVelocity() : 0.85f, sp, true, true);
+                            triggerSynthNoteOff (note);
+                        }
                         else
                             triggerChordOff (note);
                     }
@@ -589,6 +665,13 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 activeSeqNote = -1;
             }
         }
+
+        if (modCountdown <= 0) updateModulation();
+        --modCountdown;
+        modAmpSmooth += ampStep; sp.modAmpMul = modAmpSmooth;
+        modPanSmooth += panStep; sp.modPanAdd = modPanSmooth;
+        lfoPhase  += lfo1Inc; if (lfoPhase  >= 1.0) { lfoPhase  -= std::floor (lfoPhase);  lfo1Sh = nextSh(); }
+        lfo2Phase += lfo2Inc; if (lfo2Phase >= 1.0) { lfo2Phase -= std::floor (lfo2Phase); lfo2Sh = nextSh(); }
 
         // Sample-accurate Note-Triggered Arp / Pitch Sequencer with Step Count, Staccato Gate % & Swing!
         if (! kitMode && (arpOn || seqOn) && ! heldMidiNotes.empty())
@@ -610,7 +693,7 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 stepFrac = (inPair - split) / (2.0 - split);
             }
 
-            if (stepIdx > lastSeqStep)
+            if (stepIdx != lastSeqStep) // also when a coarser SEQ DIV moves the step index back
             {
                 lastSeqStep = stepIdx;
                 if (activeSeqNote >= 0) { triggerSynthNoteOff (activeSeqNote); activeSeqNote = -1; }
@@ -622,21 +705,20 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 {
                     if (synthSeq.getGate (st16))
                     {
-                        auto sorted = heldMidiNotes;
-                        std::sort (sorted.begin(), sorted.end());
-                        std::vector<int> pool;
-                        for (int o = 0; o < arpOct; ++o)
-                            for (int n : sorted) pool.push_back (juce::jlimit (0, 127, n + o * 12));
-                        if (! pool.empty())
+                        std::array<int, 128> sorted {};
+                        const int numHeld = juce::jmin (128, static_cast<int> (heldMidiNotes.size()));
+                        std::copy_n (heldMidiNotes.begin(), numHeld, sorted.begin());
+                        std::sort (sorted.begin(), sorted.begin() + numHeld);
+                        const int sz = numHeld * arpOct;
+                        if (sz > 0)
                         {
                             int pick = 0;
-                            const int sz = static_cast<int> (pool.size());
                             if (arpMode == 0) pick = arpIndex % sz;
                             else if (arpMode == 1) pick = (sz - 1) - (arpIndex % sz);
                             else if (arpMode == 2 && sz > 1) { const int cyc = 2 * (sz - 1); const int m = arpIndex % cyc; pick = (m < sz) ? m : (cyc - m); }
                             else pick = static_cast<int> ((stepIdx * 2654435761u) % static_cast<uint64_t> (sz));
                             ++arpIndex;
-                            activeSeqNote = pool[static_cast<size_t> (pick)];
+                            activeSeqNote = juce::jlimit (0, 127, sorted[static_cast<size_t> (pick % numHeld)] + (pick / numHeld) * 12);
                             triggerSynthNoteOn (activeSeqNote, synthSeq.getAccent (st16) ? 1.0f : 0.90f, sp, monoLegato, false);
                         }
                     }
@@ -733,6 +815,8 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         outR[i] = mixOutR;
         ++samplesSinceLastNoteOn;
     }
+    liveLfo1.store (lfo1Val, std::memory_order_relaxed);
+    liveLfo2.store (lfo2Val, std::memory_order_relaxed);
 
     // Studio Master FX Chain + 3-Band EQ + Low-Cut + 4/4 Sidechain Club Ducker + Macros
     const bool  dlySync = apvts.getRawParameterValue ("delaySync")->load() > 0.5f;
@@ -740,7 +824,7 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         ? static_cast<float> (Hellgate::divisionToBeats (static_cast<int> (apvts.getRawParameterValue ("delayDiv")->load())) * (60000.0 / bpm))
         : apvts.getRawParameterValue ("delayMs")->load();
 
-    const double beatPhase01 = (dawPpq >= 0.0) ? (dawPpq - std::floor (dawPpq)) : (duckPpqAccum - std::floor (duckPpqAccum));
+    const double beatPhase01 = (dawSync && dawPpq >= 0.0) ? (dawPpq - std::floor (dawPpq)) : (duckPpqAccum - std::floor (duckPpqAccum));
     duckPpqAccum = std::fmod (duckPpqAccum + ppqPerSample * static_cast<double> (numSamples), 4.0);
 
     masterFx.processBlock (outL, outR, numSamples,
@@ -1052,6 +1136,7 @@ void HellgateAudioProcessor::loadFactoryPreset (int factoryIdx)
                 for (int s = 0; s < 16; ++s) savedDrum[static_cast<size_t> (d)][static_cast<size_t> (s)] = drumSeq.getHit (d, s);
 
         setCurrentPresetMeta (info.name, info.category, Hellgate::getFactoryPresetTags (info));
+        { const juce::ScopedLock sl (metaLock); currentFactoryIdx = factoryIdx; currentPresetFile = juce::File(); }
         Hellgate::applyCuratedFactoryPreset (info,
             [this] (const juce::String& pid, float v) { setParamPlain (pid, v); },
             tranceGate, synthSeq, drumSeq);
@@ -1117,13 +1202,25 @@ void HellgateAudioProcessor::stepPreset (int delta)
     std::vector<Hellgate::PresetEntry> pool;
     for (const auto& e : all) if (fCat == "All" || e.category == fCat) pool.push_back (e);
     if (pool.empty()) pool = all;
-    const auto cur = getCurrentPresetName();
+    juce::String cur; int curIdx = -1; juce::File curFile;
+    { const juce::ScopedLock sl (metaLock); cur = currentPresetName; curIdx = currentFactoryIdx; curFile = currentPresetFile; }
     int idx = -1;
-    for (int i = 0; i < static_cast<int> (pool.size()); ++i) if (pool[static_cast<size_t> (i)].name == cur) { idx = i; break; }
+    for (int i = 0; i < static_cast<int> (pool.size()); ++i)
+    {
+        const auto& p = pool[static_cast<size_t> (i)];
+        if (p.name == cur && (p.isFactory ? (p.factoryIdx == curIdx) : (p.file == curFile))) { idx = i; break; }
+    }
+    if (idx < 0)
+        for (int i = 0; i < static_cast<int> (pool.size()); ++i) if (pool[static_cast<size_t> (i)].name == cur) { idx = i; break; }
     const int n = static_cast<int> (pool.size());
-    const int next = (idx < 0) ? (delta >= 0 ? 0 : n - 1) : ((idx + delta) % n + n) % n;
-    const auto& e = pool[static_cast<size_t> (next)];
-    if (e.isFactory) loadFactoryPreset (e.factoryIdx); else loadHellgatePresetFile (e.file);
+    int next = (idx < 0) ? (delta >= 0 ? 0 : n - 1) : ((idx + delta) % n + n) % n;
+    for (int tries = 0; tries < n; ++tries) // an unreadable user file is skipped
+    {
+        const auto& e = pool[static_cast<size_t> (next)];
+        if (e.isFactory) { loadFactoryPreset (e.factoryIdx); return; }
+        if (loadHellgatePresetFile (e.file)) return;
+        next = ((next + (delta >= 0 ? 1 : -1)) % n + n) % n;
+    }
 }
 
 bool HellgateAudioProcessor::saveHellgatePreset (const juce::String& name, const juce::String& cat, const juce::StringArray& tags, bool fav)
@@ -1137,13 +1234,18 @@ bool HellgateAudioProcessor::saveHellgatePreset (const juce::String& name, const
     m->setAttribute ("name", name); m->setAttribute ("category", cat);
     m->setAttribute ("tags", tags.joinIntoString (",")); m->setAttribute ("favorite", fav ? 1 : 0);
     tranceGate.writeToXml (*xml); synthSeq.writeToXml (*xml); glitchSeq.writeToXml (*xml); drumSeq.writeToXml (*xml);
-    if (xml->writeTo (f)) { setCurrentPresetMeta (name, cat, tags); return true; }
+    if (xml->writeTo (f))
+    {
+        setCurrentPresetMeta (name, cat, tags);
+        const juce::ScopedLock sl (metaLock); currentFactoryIdx = -1; currentPresetFile = f;
+        return true;
+    }
     return false;
 }
 
 bool HellgateAudioProcessor::quickSaveCurrentPreset()
 {
-    return saveHellgatePreset (Hellgate::PresetManager::generateCyberName(), getCurrentPresetCategory(), getCurrentPresetTags(), false);
+    return saveHellgatePreset (Hellgate::PresetManager::generateUnusedCyberName(), getCurrentPresetCategory(), getCurrentPresetTags(), false);
 }
 
 bool HellgateAudioProcessor::loadHellgatePresetFile (const juce::File& file)
@@ -1180,12 +1282,14 @@ bool HellgateAudioProcessor::loadHellgatePresetFile (const juce::File& file)
         const float prevBeatLock = apvts.getRawParameterValue ("drumBeatLock")->load();
 
         juce::String loadedCat;
-        if (const auto* m = xml->getChildByName ("HellgateMeta"))
+        if (const auto* m = Hellgate::getLastChildByName (*xml, "HellgateMeta"))
         {
             juce::StringArray t; t.addTokens (m->getStringAttribute ("tags"), ",", ""); t.removeEmptyStrings (true);
             loadedCat = m->getStringAttribute ("category", "Brutal Leads & Saws");
             setCurrentPresetMeta (m->getStringAttribute ("name", file.getFileNameWithoutExtension()), loadedCat, t);
         }
+        else setCurrentPresetMeta (file.getFileNameWithoutExtension(), "Brutal Leads & Saws", {});
+        { const juce::ScopedLock sl (metaLock); currentFactoryIdx = -1; currentPresetFile = file; }
 
         const bool isDrumPreset  = loadedCat.contains ("Drum");
         const bool isDrumKitOnly = (loadedCat == "Aggrotech Drum Kits");
@@ -1201,7 +1305,7 @@ bool HellgateAudioProcessor::loadHellgatePresetFile (const juce::File& file)
             glitchSeq.readFromXml (*xml);
         if (! keepDrumBeat)
             drumSeq.readFromXml (*xml);
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        apvts.replaceState (Hellgate::getParameterState (*xml));
 
         setParamPlain ("glideOn",      prevGlide);
         setParamPlain ("drumBeatLock", prevBeatLock);
@@ -1288,7 +1392,7 @@ void HellgateAudioProcessor::writeMidiLearnToXml (juce::XmlElement& parent) cons
 void HellgateAudioProcessor::readMidiLearnFromXml (const juce::XmlElement& parent)
 {
     for (auto& s : ccParamMap) s.store (nullptr, std::memory_order_relaxed);
-    if (const auto* el = parent.getChildByName ("MidiLearn"))
+    if (const auto* el = Hellgate::getLastChildByName (parent, "MidiLearn"))
         for (const auto* m : el->getChildWithTagNameIterator ("Map"))
         {
             const int cc = m->getIntAttribute ("cc", -1);
@@ -1317,7 +1421,7 @@ void HellgateAudioProcessor::setStateInformation (const void* data, int sizeInBy
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
-        if (const auto* m = xml->getChildByName ("HellgateMeta"))
+        if (const auto* m = Hellgate::getLastChildByName (*xml, "HellgateMeta"))
         {
             juce::StringArray t; t.addTokens (m->getStringAttribute ("tags"), ",", ""); t.removeEmptyStrings (true);
             setCurrentPresetMeta (m->getStringAttribute ("name", "Hellgate Patch"),
@@ -1325,7 +1429,7 @@ void HellgateAudioProcessor::setStateInformation (const void* data, int sizeInBy
         }
         tranceGate.readFromXml (*xml); synthSeq.readFromXml (*xml); glitchSeq.readFromXml (*xml); drumSeq.readFromXml (*xml);
         readMidiLearnFromXml (*xml);
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        apvts.replaceState (Hellgate::getParameterState (*xml));
     }
 }
 

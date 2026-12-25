@@ -25,7 +25,7 @@ public:
     bool acceptsMidi() const override  { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 4.0; }
+    double getTailLengthSeconds() const override;
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -94,6 +94,7 @@ public:
     // --- UI MIDI & Pad Triggers ---
     void pushUiMidiNote (int midiNote, bool isNoteOn, float velocity = 0.90f) noexcept;
     void triggerDrumPadFromUi (int padIdx, float velocity = 0.95f) noexcept;
+    void requestPanic() noexcept { panicRequested.store (true, std::memory_order_release); }
     bool isMidiNoteActive (int midiNote) const noexcept
     {
         return (midiNote >= 0 && midiNote < 128) && liveActiveNotes[static_cast<size_t> (midiNote)].load (std::memory_order_relaxed);
@@ -162,7 +163,17 @@ private:
     int64_t lastSeqStep = -1, lastDrumStep = -1;
     uint64_t samplesSinceLastNoteOn = 1000000;
     int activeSeqNote = -1, arpIndex = 0;
+    int lastNoteMode = -1; // Kit / Seq+Arp / Chord routing the sounding notes were started with
     std::vector<int> heldMidiNotes;
+    std::atomic<bool> panicRequested { false };
+
+    // Smoothed LFO tremolo / pan (negative gain = take over the first value directly)
+    float modAmpSmooth = -1.0f, modPanSmooth = 0.0f;
+
+    // Raw drum parameter values, looked up once (building the IDs allocates)
+    struct DrumRaw { std::atomic<float> *model = nullptr, *mute = nullptr, *solo = nullptr, *pitch = nullptr, *decay = nullptr,
+                                        *tone = nullptr, *drive = nullptr, *level = nullptr, *pan = nullptr; };
+    std::array<DrumRaw, Hellgate::kNumDrumPads> drumRaw {};
 
     std::atomic<int>    liveGateStep { -1 }, liveSeqStep { -1 }, liveDrumStep { -1 }, liveGlitchStep { -1 };
     std::atomic<double> liveDawBpm { 0.0 };
@@ -178,6 +189,8 @@ private:
     juce::String      currentPresetCategory { "Brutal Leads & Saws" };
     juce::StringArray currentPresetTags     { "Brutal", "Hypersaw", "Cold" };
     juce::String      activeBrowseCategory  { "All" };
+    int               currentFactoryIdx = -1; // Identity of the loaded preset (names are not unique)
+    juce::File        currentPresetFile;
 
     std::vector<juce::MemoryBlock> undoStack;
     juce::MemoryBlock slotAState, slotBState;
