@@ -22,6 +22,8 @@
 
 #pragma once
 #include <JuceHeader.h>
+#include <array>
+#include <atomic>
 #include <vector>
 
 class SonicCryptFluxGateAudioProcessor : public juce::AudioProcessor, public juce::ValueTree::Listener
@@ -63,8 +65,9 @@ public:
     int lastUIWidth = 1000;
     int lastUIHeight = 600;
 
-    std::vector<float> currentPattern;
-    int currentStepIndex = -1;
+    static constexpr int maxPatternSteps = 32;
+    std::vector<float> getPatternForDisplay() const;
+    std::atomic<int> currentStepIndex{ -1 };
 
     void togglePatternStep(int stepIndex);
     void setPatternStepLevel(int stepIndex, float level);
@@ -77,6 +80,14 @@ private:
 
     // NEU: Hilfsfunktion für Pattern-Updates mit Gedächtnis
     void updatePattern(int steps, int pulses, int rot);
+    void writePatternToState(juce::ValueTree& state) const;
+    void restorePatternFromState(const juce::ValueTree& state);
+    void notifyStateChanged();
+
+    // Fixed size, shared between the audio thread and the editor
+    std::array<std::atomic<float>, maxPatternSteps> currentPattern{};
+    std::atomic<int> currentPatternSize{ 0 };
+    juce::SpinLock patternLock; // only for writers, the audio thread just tries
 
     // Audio Engine
     juce::LinearSmoothedValue<float> gateSmootherL;
@@ -88,6 +99,7 @@ private:
     bool isTriggered = false;
     int releaseTimer = 0;
     int activeMidiNotes = 0;
+    void restartPattern();
 
     // Safety Vars
     bool isSilent = true;
@@ -98,17 +110,18 @@ private:
     int stutterWritePos = 0;
     bool isStuttering = false;
     int stutterReadOffset = 0;
+    int stutterStart = 0;
     int stutterLoopLength = 0;
     int stutterCooldown = 0;
     float stutterFade = 0.0f;
 
     // NEU: Das Gedächtnis für die Lautstärke
-    std::vector<float> velocityMap;
+    std::array<std::atomic<float>, maxPatternSteps> velocityMap{};
 
     // Cache
-    int lastSteps = -1;
-    int lastPulses = -1;
-    int lastRot = -999;
+    std::atomic<int> lastSteps{ -1 };
+    std::atomic<int> lastPulses{ -1 };
+    std::atomic<int> lastRot{ -999 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SonicCryptFluxGateAudioProcessor)
 };

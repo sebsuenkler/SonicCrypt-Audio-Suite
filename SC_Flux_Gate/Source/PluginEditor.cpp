@@ -28,8 +28,10 @@ SonicCryptFluxGateAudioProcessorEditor::SonicCryptFluxGateAudioProcessorEditor(S
     : AudioProcessorEditor(&p), audioProcessor(p)
 {
     setResizable(true, true);
-    setResizeLimits(800, 600, 1920, 1080);
+    setResizeLimits(920, 552, 1800, 1080);
+    getConstrainer()->setFixedAspectRatio((double)BASE_WIDTH / (double)BASE_HEIGHT); // the layout scales with the width only
     setSize(audioProcessor.lastUIWidth, audioProcessor.lastUIHeight);
+    setBoundsConstrained(getBounds());
 
     // --- SIDEBAR ---
     logoImage = juce::ImageCache::getFromMemory(BinaryData::logo_png, BinaryData::logo_pngSize);
@@ -74,12 +76,12 @@ SonicCryptFluxGateAudioProcessorEditor::SonicCryptFluxGateAudioProcessorEditor(S
 
     // --- VISUALIZER ---
     addAndMakeVisible(visualizer);
-    visualizer.pattern = audioProcessor.currentPattern;
+    visualizer.pattern = audioProcessor.getPatternForDisplay();
 
     // UPDATE: Neuer Callback mit (Index, Level)
     visualizer.onStepLevelChanged = [this](int stepIndex, float level) {
         audioProcessor.setPatternStepLevel(stepIndex, level);
-        visualizer.pattern = audioProcessor.currentPattern;
+        visualizer.pattern = audioProcessor.getPatternForDisplay();
         visualizer.repaint();
         };
 
@@ -118,7 +120,7 @@ SonicCryptFluxGateAudioProcessorEditor::SonicCryptFluxGateAudioProcessorEditor(S
     fluxButton.onClick = [this] {
         // Triggered Randomization
         audioProcessor.triggerFluxRandomization();
-        visualizer.pattern = audioProcessor.currentPattern;
+        visualizer.pattern = audioProcessor.getPatternForDisplay();
         visualizer.repaint();
         };
 
@@ -329,7 +331,7 @@ void SonicCryptFluxGateAudioProcessorEditor::closeTutorial()
 }
 
 void SonicCryptFluxGateAudioProcessorEditor::timerCallback() {
-    visualizer.pattern = audioProcessor.currentPattern;
+    visualizer.pattern = audioProcessor.getPatternForDisplay();
     visualizer.currentStep = audioProcessor.currentStepIndex;
     visualizer.repaint();
 }

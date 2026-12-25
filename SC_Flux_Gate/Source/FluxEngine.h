@@ -21,43 +21,38 @@
 */
 
 #pragma once
-#include <vector>
+#include <array>
 #include <cmath>
 #include <algorithm>
 
 class FluxEngine
 {
 public:
-    static std::vector<float> generateEuclidean(int steps, int pulses, int rotation)
+    static std::array<float, 32> generateEuclidean(int steps, int pulses, int rotation)
     {
-        std::vector<float> pattern(steps, 0.0f);
+        std::array<float, 32> pattern{};
 
-        if (steps <= 0) return pattern;
+        if (steps <= 0 || steps > (int)pattern.size()) return pattern;
         if (pulses <= 0) return pattern;
 
         if (pulses >= steps) {
-            std::fill(pattern.begin(), pattern.end(), 1.0f);
+            std::fill(pattern.begin(), pattern.begin() + steps, 1.0f);
             return pattern;
         }
 
-        // Bresenham-Algorithmus für gleichmäßige Verteilung
-        double slope = (double)pulses / (double)steps;
-        double current = 0.0;
-
+        // Bresenham-Algorithmus für gleichmäßige Verteilung (ganzzahlig, damit kein Hit durch Rundung verloren geht)
         for (int i = 0; i < steps; ++i) {
-            double next = current + slope;
             // Wenn die Integer-Grenze überschritten wird, setzen wir einen Hit
-            if ((int)next > (int)current) {
-                pattern[i] = 1.0f;
+            if (((i + 1) * pulses) / steps > (i * pulses) / steps) {
+                pattern[(size_t)i] = 1.0f;
             }
-            current = next;
         }
 
         // Rotation (Offset) anwenden
         if (rotation != 0) {
             int r = rotation % steps;
             if (r < 0) r += steps;
-            std::rotate(pattern.begin(), pattern.end() - r, pattern.end());
+            std::rotate(pattern.begin(), pattern.begin() + (steps - r), pattern.begin() + steps);
         }
 
         return pattern;
