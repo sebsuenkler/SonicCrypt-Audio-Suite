@@ -123,6 +123,7 @@ private:
     std::array<float, SonicCrypt::KickForgeEngine::kPitchCaptureLen> pitchCopy {};
 
     int lastPublishedChannel = 0;
+    juce::MidiBuffer chunkMidi; // only used when a block has to be split
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickForgeAudioProcessor)
 };

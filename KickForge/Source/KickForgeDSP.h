@@ -264,6 +264,9 @@ public:
         reset();
     }
 
+    /** Largest block processBlock() may be called with (longer ones have to be split) */
+    int getMaxBlockSize() const noexcept { return blockSize; }
+
     int getLatencySamples() const noexcept
     {
         return (oversampler != nullptr) ? static_cast<int> (std::lround (oversampler->getLatencyInSamples())) : 0;
@@ -606,7 +609,8 @@ public:
         // Tilt Tone EQ + DC Blocker + Output Gain + True-Peak Safety Ceiling (-0.1 dBFS)
         const float outGain = std::pow (10.0f, std::clamp (params.masterGainDb, -18.0f, 12.0f) / 20.0f);
         const float toneAmt = std::clamp (params.masterTone, -1.0f, 1.0f);
-        const float dcR     = 0.9965f;
+        // 0.9965 at 48 kHz, same corner frequency at every sample rate (otherwise 96/192 kHz lose the sub)
+        const float dcR     = static_cast<float> (std::pow (0.9965, 48000.0 / sampleRate));
 
         for (int i = 0; i < numSamples; ++i)
         {

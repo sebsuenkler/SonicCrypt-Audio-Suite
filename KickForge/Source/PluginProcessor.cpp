@@ -287,7 +287,24 @@ void KickForgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     }
 
     const bool manualTrig = pendingAudition.exchange (false, std::memory_order_acq_rel);
-    engine.processBlock (buffer, midiMessages, params, &linkBus, manualTrig);
+    const int numSamples = buffer.getNumSamples();
+    const int maxChunk   = engine.getMaxBlockSize();
+    if (numSamples <= maxChunk)
+    {
+        engine.processBlock (buffer, midiMessages, params, &linkBus, manualTrig);
+    }
+    else
+    {
+        // Some hosts send more samples than announced: split those blocks
+        for (int start = 0; start < numSamples; start += maxChunk)
+        {
+            const int len = std::min (maxChunk, numSamples - start);
+            juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, len);
+            chunkMidi.clear();
+            chunkMidi.addEvents (midiMessages, start, len, -start);
+            engine.processBlock (chunk, chunkMidi, params, &linkBus, manualTrig && start == 0);
+        }
+    }
 
     const auto& tel = engine.getTelemetry();
     uiCoreFreqHz.store  (tel.coreFreqHz,  std::memory_order_relaxed);
@@ -360,7 +377,8 @@ void KickForgeAudioProcessor::loadFactoryPreset (int index)
     // Reset all parameters to default first, then apply preset overrides
     for (auto* param : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (param))
-            rp->setValueNotifyingHost (rp->getDefaultValue());
+            if (rp->paramID != "linkChannel" && ! rp->paramID.startsWith ("inlineDuck")) // Preserve the user's routing!
+                rp->setValueNotifyingHost (rp->getDefaultValue());
 
     const auto& preset = factoryPresets[static_cast<size_t> (index)];
     for (const auto& [id, value] : preset.values)
@@ -493,7 +511,15 @@ bool KickForgeAudioProcessor::loadUserPreset (const juce::File& file)
     auto xml = juce::parseXML (file);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return false;
+
+    // Keep the user's Link Channel, and no MIDI map inside the parameter state
+    auto* linkParam = apvts.getParameter ("linkChannel");
+    const float linkValue = linkParam != nullptr ? linkParam->getValue() : 0.0f;
+    xml->deleteAllChildElementsWithTagName ("MIDI_MAP");
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    if (linkParam != nullptr)
+        linkParam->setValueNotifyingHost (linkValue);
+
     currentPresetName = xml->getStringAttribute ("presetName", file.getFileNameWithoutExtension());
     return true;
 }
@@ -568,6 +594,7 @@ void KickForgeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
         xml->setAttribute ("presetName", currentPresetName);
         xml->setAttribute ("presetIndex", currentPresetIndex);
+        xml->deleteAllChildElementsWithTagName ("MIDI_MAP");
         auto* midiXml = xml->createNewChildElement ("MIDI_MAP");
         const juce::SpinLock::ScopedLockType lock (midiMapLock);
         for (const auto& [cc, id] : ccToParam)
@@ -587,14 +614,24 @@ void KickForgeAudioProcessor::setStateInformation (const void* data, int sizeInB
     {
         currentPresetName  = xml->getStringAttribute ("presetName", "Custom");
         currentPresetIndex = xml->getIntAttribute ("presetIndex", 0);
-        if (auto* midiXml = xml->getChildByName ("MIDI_MAP"))
+        // Projects saved by older versions can contain several maps, the last one is the newest
+        juce::XmlElement* midiXml = nullptr;
+        for (auto* child : xml->getChildWithTagNameIterator ("MIDI_MAP"))
+            midiXml = child;
+        if (midiXml != nullptr)
         {
             const juce::SpinLock::ScopedLockType lock (midiMapLock);
             ccToParam.clear();
             for (auto* m : midiXml->getChildIterator())
                 ccToParam[m->getIntAttribute ("cc", -1)] = m->getStringAttribute ("param");
         }
+        xml->deleteAllChildElementsWithTagName ("MIDI_MAP"); // must not become part of the parameter state
         apvts.replaceState (juce::ValueTree::fromXml (*xml));
+
+        // A/B starts from the loaded project, not from whatever was there before
+        slotAState  = apvts.copyState();
+        slotBState  = apvts.copyState();
+        activeSlotB = false;
     }
 }
 
