@@ -22,32 +22,8 @@ permissions:
 
 jobs:
   build-macos:
-    name: macOS Universal - ${{ matrix.dir }}
+    name: macOS Universal (VST3 + AU + Standalone)
     runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - dir: Hellgate
-            prod: Hellgate
-          - dir: HellgateVox
-            prod: HellgateVox
-          - dir: GlitchFX
-            prod: GlitchFX
-          - dir: Noctilith
-            prod: Noctilith
-          - dir: SC_Chaos_Engine
-            prod: SC Chaos Engine
-          - dir: SC_Flux_Gate
-            prod: SC Flux Gate
-          - dir: SC_Seq
-            prod: SC Seq
-          - dir: Overpressure
-            prod: Overpressure
-          - dir: KickForge
-            prod: KickForge
-          - dir: KickForgeDucker
-            prod: KickForge Ducker
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -66,107 +42,87 @@ jobs:
         if: steps.cache-juce.outputs.cache-hit != 'true'
         run: git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git JUCE
 
-      - name: Configure CMake (${{ matrix.dir }} Universal arm64 + x86_64)
+      - name: Configure CMake (All 10 Plugins Universal arm64 + x86_64)
         run: |
-          cmake -S "${{ matrix.dir }}" -B build -G Ninja \
+          cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DJUCE_DIR="${{ github.workspace }}/JUCE" \
             -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
-      - name: Build ${{ matrix.dir }} (VST3 + AU + Standalone)
+      - name: Build all 10 plugins (VST3 + AU + Standalone) + DSP test harnesses
         run: |
           cmake --build build --config Release --parallel \
-            --target "${{ matrix.dir }}_VST3" "${{ matrix.dir }}_AU" "${{ matrix.dir }}_Standalone"
+            --target Hellgate_VST3 Hellgate_AU Hellgate_Standalone \
+                     HellgateVox_VST3 HellgateVox_AU HellgateVox_Standalone \
+                     GlitchFX_VST3 GlitchFX_AU GlitchFX_Standalone \
+                     Noctilith_VST3 Noctilith_AU Noctilith_Standalone \
+                     SC_Chaos_Engine_VST3 SC_Chaos_Engine_AU SC_Chaos_Engine_Standalone \
+                     SC_Flux_Gate_VST3 SC_Flux_Gate_AU SC_Flux_Gate_Standalone \
+                     SC_Seq_VST3 SC_Seq_AU SC_Seq_Standalone \
+                     Overpressure_VST3 Overpressure_AU Overpressure_Standalone OverpressureDspTest \
+                     KickForge_VST3 KickForge_AU KickForge_Standalone KickForgeDspTest \
+                     KickForgeDucker_VST3 KickForgeDucker_AU KickForgeDucker_Standalone
 
-      - name: Run DSP Tests (when present)
+      - name: Run automated DSP verification tests on macOS
         run: |
-          if [ "${{ matrix.dir }}" = "Overpressure" ]; then
-            cmake --build build --config Release --parallel --target OverpressureDspTest
-            ./build/OverpressureDspTest
-          elif [ "${{ matrix.dir }}" = "KickForge" ]; then
-            cmake --build build --config Release --parallel --target KickForgeDspTest
-            ./build/KickForgeDspTest
-          fi
+          ./build/Overpressure/OverpressureDspTest
+          ./build/KickForge/KickForgeDspTest
 
-      - name: Ad-hoc sign & package ${{ matrix.dir }}
+      - name: Ad-hoc sign & package all 10 macOS Universal archives
         run: |
-          DIR="${{ matrix.dir }}"
-          PROD="${{ matrix.prod }}"
-          ART="build/${DIR}_artefacts/Release"
+          mkdir -p dist/suite/VST3 dist/suite/AU dist/suite/Standalone
+          cp LICENSE README.md dist/suite/
 
-          codesign --force --deep --sign - "${ART}/VST3/${PROD}.vst3"
-          codesign --force --deep --sign - "${ART}/AU/${PROD}.component"
-          codesign --force --deep --sign - "${ART}/Standalone/${PROD}.app"
+          package_plugin() {
+            local D="$1"
+            local P="$2"
+            local ART="build/${D}/${D}_artefacts/Release"
 
-          mkdir -p "dist/${DIR}/VST3" "dist/${DIR}/AU" "dist/${DIR}/Standalone"
-          cp -R "${ART}/VST3/${PROD}.vst3" "dist/${DIR}/VST3/"
-          cp -R "${ART}/AU/${PROD}.component" "dist/${DIR}/AU/"
-          cp -R "${ART}/Standalone/${PROD}.app" "dist/${DIR}/Standalone/"
-          cp LICENSE "dist/${DIR}/"
+            codesign --force --deep --sign - "${ART}/VST3/${P}.vst3"
+            codesign --force --deep --sign - "${ART}/AU/${P}.component"
+            codesign --force --deep --sign - "${ART}/Standalone/${P}.app"
 
-          (cd "dist/${DIR}" && zip -r -q "../SonicCrypt-${DIR}-macOS-Universal.zip" .)
-          ls -lh "dist/SonicCrypt-${DIR}-macOS-Universal.zip"
+            mkdir -p "dist/${D}/VST3" "dist/${D}/AU" "dist/${D}/Standalone"
+            cp -R "${ART}/VST3/${P}.vst3" "dist/${D}/VST3/"
+            cp -R "${ART}/AU/${P}.component" "dist/${D}/AU/"
+            cp -R "${ART}/Standalone/${P}.app" "dist/${D}/Standalone/"
+            cp LICENSE "dist/${D}/"
+            (cd "dist/${D}" && zip -r -q "../SonicCrypt-${D}-macOS-Universal.zip" .)
 
-      - name: Upload ${{ matrix.dir }} macOS Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-${{ matrix.dir }}
-          path: dist/SonicCrypt-${{ matrix.dir }}-macOS-Universal.zip
+            cp -R "${ART}/VST3/${P}.vst3" "dist/suite/VST3/"
+            cp -R "${ART}/AU/${P}.component" "dist/suite/AU/"
+            cp -R "${ART}/Standalone/${P}.app" "dist/suite/Standalone/"
+          }
 
-      - name: Attach ${{ matrix.dir }} macOS build to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ inputs.release_tag }}"
-          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
-          gh release upload "$TAG" "dist/SonicCrypt-${{ matrix.dir }}-macOS-Universal.zip" --clobber
+          package_plugin "Hellgate"        "Hellgate"
+          package_plugin "HellgateVox"     "HellgateVox"
+          package_plugin "GlitchFX"        "GlitchFX"
+          package_plugin "Noctilith"       "Noctilith"
+          package_plugin "SC_Chaos_Engine" "SC Chaos Engine"
+          package_plugin "SC_Flux_Gate"    "SC Flux Gate"
+          package_plugin "SC_Seq"          "SC Seq"
+          package_plugin "Overpressure"    "Overpressure"
+          package_plugin "KickForge"       "KickForge"
+          package_plugin "KickForgeDucker" "KickForge Ducker"
 
-  package-macos-suite:
-    name: Package Full macOS Universal Suite
-    needs: build-macos
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+          (cd dist/suite && zip -r -q "../SonicCrypt-Audio-Suite-macOS-Universal.zip" .)
+          ls -lh dist/*.zip
 
-      - name: Download all 10 macOS plugin archives
-        uses: actions/download-artifact@v4
-        with:
-          pattern: macos-*
-          path: downloaded
-          merge-multiple: true
-
-      - name: Combine into SonicCrypt-Audio-Suite-macOS-Universal.zip
-        run: |
-          mkdir -p suite/VST3 suite/AU suite/Standalone
-          cp LICENSE README.md suite/
-          for z in downloaded/*.zip; do
-            tmp=$(mktemp -d)
-            unzip -q "$z" -d "$tmp"
-            cp -R "$tmp"/VST3/* suite/VST3/
-            cp -R "$tmp"/AU/* suite/AU/
-            cp -R "$tmp"/Standalone/* suite/Standalone/
-            rm -rf "$tmp"
-          done
-          (cd suite && zip -r -q "../SonicCrypt-Audio-Suite-macOS-Universal.zip" .)
-          ls -lh SonicCrypt-Audio-Suite-macOS-Universal.zip
-
-      - name: Upload Combined macOS Suite Artifact
+      - name: Upload macOS Universal Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: SonicCrypt-Audio-Suite-macOS-Universal
-          path: SonicCrypt-Audio-Suite-macOS-Universal.zip
+          path: dist/*.zip
 
-      - name: Attach Combined macOS Suite to GitHub Release
+      - name: Attach macOS Universal builds to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ inputs.release_tag }}"
           if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
-          gh release upload "$TAG" SonicCrypt-Audio-Suite-macOS-Universal.zip --clobber
+          gh release upload "$TAG" dist/*.zip --clobber
 
   build-windows:
     name: Windows x64 (VST3 + Standalone)
@@ -272,8 +228,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             ninja-build pkg-config libasound2-dev libfreetype-dev libfontconfig1-dev \
             libcurl4-openssl-dev libx11-dev libxcomposite-dev libxcursor-dev \
-            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
-            libglu1-mesa-dev mesa-common-dev
+            libxext-dev libxfixes-dev libxi-dev libxinerama-dev libxrandr-dev \
+            libxrender-dev libglu1-mesa-dev mesa-common-dev
 
       - name: Cache JUCE 9.0.5
         id: cache-juce
