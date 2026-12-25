@@ -188,12 +188,10 @@ void SonicCryptChaosAudioProcessor::processBlock(juce::AudioBuffer<float>& hostB
     float lfoMod = 0.0f;
     if (*apvts.getRawParameterValue("lfoOn") > 0.5f) {
         int rateIndex = (int)*apvts.getRawParameterValue("lfoRate");
-        double hz = bpm / 60.0; double rateFactor = 1.0;
-        if (rateIndex == 1) { hz /= 4.0; rateFactor = 0.25; }
-        else if (rateIndex == 2) { hz /= 2.0; rateFactor = 0.5; }
-        else if (rateIndex == 4) { hz *= 2.0; rateFactor = 2.0; }
-        else if (rateIndex == 5) { hz *= 4.0; rateFactor = 4.0; }
-        else if (rateIndex == 6) { hz *= 8.0; rateFactor = 8.0; }
+        // Cycles per quarter note, same order as the menu: 1/1, 1/2, 1/4, 1/8, 1/16, 1/32
+        static constexpr double cyclesPerBeat[] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0 };
+        const double rateFactor = cyclesPerBeat[juce::jlimit(0, 5, rateIndex)];
+        const double hz = bpm / 60.0 * rateFactor;
 
         if (isPlaying && currentMode != ChaosMode::OneShot) {
             double syncedPhase = ppq * rateFactor * 2.0 * juce::MathConstants<double>::pi;
@@ -202,7 +200,7 @@ void SonicCryptChaosAudioProcessor::processBlock(juce::AudioBuffer<float>& hostB
         else {
             double phaseInc = (hz * juce::MathConstants<double>::twoPi) / getSampleRate();
             lfoPhase += (float)(phaseInc * buffer.getNumSamples());
-            if (lfoPhase > juce::MathConstants<float>::twoPi) lfoPhase -= juce::MathConstants<float>::twoPi;
+            lfoPhase = std::fmod(lfoPhase, juce::MathConstants<float>::twoPi);
             lfoMod = std::sin(lfoPhase) * (*apvts.getRawParameterValue("lfoDepth"));
         }
     }
