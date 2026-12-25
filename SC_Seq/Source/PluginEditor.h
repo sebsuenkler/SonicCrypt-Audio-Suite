@@ -58,9 +58,17 @@ public:
     }
     void mouseDrag(const juce::MouseEvent& e) override {
         if (e.mouseWasDraggedSinceMouseDown() && onDragStartCallback) {
+            if (dragStarted) return; // one export per drag
+            dragStarted = true;
             onDragStartCallback();
         }
     }
+    void mouseDown(const juce::MouseEvent& e) override {
+        dragStarted = false;
+        juce::Button::mouseDown(e);
+    }
+private:
+    bool dragStarted = false;
 };
 
 class AboutOverlay : public juce::Component {
@@ -225,6 +233,7 @@ private:
     void closeTutorial();
 
     int currentLayerIndex = 0;
+    bool stepDragActive = false;
     juce::TextButton layerBtnA{ "LAYER A" };
     juce::TextButton layerBtnB{ "LAYER B" };
     juce::TextButton layerBtnC{ "LAYER C" };

@@ -177,15 +177,15 @@ public:
                     s.isMuted = layerXml->getBoolAttribute("isMuted", false);
                     s.isSoloed = layerXml->getBoolAttribute("isSoloed", false);
 
-                    s.numSteps = layerXml->getIntAttribute("numSteps", 16);
-                    s.swing = (float)layerXml->getDoubleAttribute("swing", 0.0);
-                    s.gateLength = (float)layerXml->getDoubleAttribute("gateLength", 0.6);
+                    s.numSteps = juce::jlimit(1, 32, layerXml->getIntAttribute("numSteps", 16));
+                    s.swing = juce::jlimit(0.0f, 0.5f, (float)layerXml->getDoubleAttribute("swing", 0.0));
+                    s.gateLength = juce::jlimit(0.1f, 2.0f, (float)layerXml->getDoubleAttribute("gateLength", 0.6));
                     s.scaleType = layerXml->getIntAttribute("scaleType", 1);
                     s.rootNote = layerXml->getIntAttribute("rootNote", 0);
                     s.transpose = layerXml->getIntAttribute("transpose", 0);
                     s.rateIndex = layerXml->getIntAttribute("rateIndex", 2);
                     s.direction = layerXml->getIntAttribute("direction", 0);
-                    s.octaveRange = layerXml->getIntAttribute("octaveRange", 1);
+                    s.octaveRange = juce::jlimit(1, 4, layerXml->getIntAttribute("octaveRange", 1));
 
                     s.rateLocked = layerXml->getBoolAttribute("rateLocked", false);
                     s.scaleLocked = layerXml->getBoolAttribute("scaleLocked", false);

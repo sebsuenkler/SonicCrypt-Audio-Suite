@@ -64,6 +64,7 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
     presetListModel = std::make_unique<PresetListComponent>(presetListBox, [this](juce::File file) {
         audioProcessor.loadPresetFile(file);
         updateUIFromData();
+        audioProcessor.notifyStateChanged();
         repaint();
         });
     presetListBox.setModel(presetListModel.get());
@@ -102,12 +103,12 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
 
     // Mute Solo Init
     addAndMakeVisible(muteBtn);
-    muteBtn.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.isMuted = muteBtn.getToggleState(); };
+    muteBtn.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.isMuted = muteBtn.getToggleState(); audioProcessor.notifyStateChanged(); };
     addAndMakeVisible(soloBtn);
-    soloBtn.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.isSoloed = soloBtn.getToggleState(); };
+    soloBtn.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.isSoloed = soloBtn.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(layerActiveToggle);
-    layerActiveToggle.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.isActive = layerActiveToggle.getToggleState(); };
+    layerActiveToggle.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.isActive = layerActiveToggle.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(genAllBtn); genAllBtn.setColour(juce::TextButton::buttonColourId, sonicAccent); genAllBtn.setColour(juce::TextButton::textColourOffId, sonicBgDark); genAllBtn.onClick = [this] { randomizePattern(true); };
     addAndMakeVisible(genCurrBtn); genCurrBtn.setColour(juce::TextButton::buttonColourId, sonicHeader.brighter(0.2f)); genCurrBtn.setColour(juce::TextButton::textColourOffId, sonicText); genCurrBtn.onClick = [this] { randomizePattern(false); };
@@ -124,56 +125,56 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
 
     addAndMakeVisible(rateLabel); setupLabel(rateLabel); addAndMakeVisible(rateCombo); addAndMakeVisible(rateLock);
     rateCombo.addItem("1/4", 1); rateCombo.addItem("1/8", 2); rateCombo.addItem("1/16", 3); rateCombo.addItem("1/32", 4); rateCombo.addItem("1/8 T", 5); rateCombo.addItem("1/16 T", 6);
-    rateCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rateIndex = rateCombo.getSelectedId() - 1; };
-    rateLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rateLocked = rateLock.getToggleState(); };
+    rateCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rateIndex = rateCombo.getSelectedId() - 1; audioProcessor.notifyStateChanged(); };
+    rateLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rateLocked = rateLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(rootLabel); setupLabel(rootLabel); addAndMakeVisible(rootCombo); addAndMakeVisible(rootLock);
     const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     for (int i = 0; i < 12; ++i) rootCombo.addItem(noteNames[i], i + 1);
-    rootCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rootNote = rootCombo.getSelectedId() - 1; };
-    rootLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rootLocked = rootLock.getToggleState(); };
+    rootCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rootNote = rootCombo.getSelectedId() - 1; audioProcessor.notifyStateChanged(); };
+    rootLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.rootLocked = rootLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(transLabel); setupLabel(transLabel); addAndMakeVisible(transSlider); addAndMakeVisible(transLock);
     transSlider.setSliderStyle(juce::Slider::IncDecButtons); transSlider.setRange(-24.0, 24.0, 1.0);
     transSlider.setColour(juce::Slider::textBoxTextColourId, sonicText); transSlider.setColour(juce::Slider::textBoxBackgroundColourId, sonicHeader.brighter(0.1f));
-    transSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.transpose = (int)transSlider.getValue(); };
-    transLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.transLocked = transLock.getToggleState(); };
+    transSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.transpose = (int)transSlider.getValue(); audioProcessor.notifyStateChanged(); };
+    transLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.transLocked = transLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(scaleLabel); setupLabel(scaleLabel); addAndMakeVisible(scaleCombo); addAndMakeVisible(scaleLock);
     scaleCombo.addItem("Chromatic", 1); scaleCombo.addItem("Minor", 2); scaleCombo.addItem("Major", 3); scaleCombo.addItem("Pentatonic", 4); scaleCombo.addItem("Chord", 5);
-    scaleCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.scaleType = scaleCombo.getSelectedId() - 1; };
-    scaleLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.scaleLocked = scaleLock.getToggleState(); };
+    scaleCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.scaleType = scaleCombo.getSelectedId() - 1; audioProcessor.notifyStateChanged(); };
+    scaleLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.scaleLocked = scaleLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(stepsLabel); setupLabel(stepsLabel); addAndMakeVisible(stepsSlider); addAndMakeVisible(stepsLock);
     stepsSlider.setSliderStyle(juce::Slider::IncDecButtons); stepsSlider.setRange(1.0, 32.0, 1.0);
     stepsSlider.setColour(juce::Slider::textBoxTextColourId, sonicText); stepsSlider.setColour(juce::Slider::textBoxBackgroundColourId, sonicHeader.brighter(0.1f));
-    stepsSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.numSteps = (int)stepsSlider.getValue(); repaint(); };
-    stepsLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.stepsLocked = stepsLock.getToggleState(); };
+    stepsSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.numSteps = (int)stepsSlider.getValue(); repaint(); audioProcessor.notifyStateChanged(); };
+    stepsLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.stepsLocked = stepsLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(dirLabel); setupLabel(dirLabel); addAndMakeVisible(dirCombo); addAndMakeVisible(dirLock);
     dirCombo.addItem("Forward", 1); dirCombo.addItem("Backward", 2); dirCombo.addItem("Ping-Pong", 3); dirCombo.addItem("Random", 4);
-    dirCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.direction = dirCombo.getSelectedId() - 1; };
-    dirLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.dirLocked = dirLock.getToggleState(); };
+    dirCombo.onChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.direction = dirCombo.getSelectedId() - 1; audioProcessor.notifyStateChanged(); };
+    dirLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.dirLocked = dirLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(octLabel); setupLabel(octLabel); addAndMakeVisible(octSlider); addAndMakeVisible(octLock);
     octSlider.setSliderStyle(juce::Slider::IncDecButtons); octSlider.setRange(1.0, 4.0, 1.0);
     octSlider.setColour(juce::Slider::textBoxTextColourId, sonicText); octSlider.setColour(juce::Slider::textBoxBackgroundColourId, sonicHeader.brighter(0.1f));
-    octSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.octaveRange = (int)octSlider.getValue(); };
-    octLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.octLocked = octLock.getToggleState(); };
+    octSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.octaveRange = (int)octSlider.getValue(); audioProcessor.notifyStateChanged(); };
+    octLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.octLocked = octLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(gateLabel); setupLabel(gateLabel); gateLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(gateSlider); addAndMakeVisible(gateLock);
     gateSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); gateSlider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 20); gateSlider.setRange(0.1, 2.0, 0.01);
     gateSlider.setColour(juce::Slider::textBoxTextColourId, sonicText);
-    gateSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.gateLength = (float)gateSlider.getValue(); };
-    gateLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.gateLocked = gateLock.getToggleState(); };
+    gateSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.gateLength = (float)gateSlider.getValue(); audioProcessor.notifyStateChanged(); };
+    gateLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.gateLocked = gateLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(swingLabel); setupLabel(swingLabel); swingLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(swingSlider); addAndMakeVisible(swingLock);
     swingSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); swingSlider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 20); swingSlider.setRange(0.0, 0.5, 0.01);
     swingSlider.setColour(juce::Slider::textBoxTextColourId, sonicText);
-    swingSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.swing = (float)swingSlider.getValue(); };
-    swingLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.swingLocked = swingLock.getToggleState(); };
+    swingSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.swing = (float)swingSlider.getValue(); audioProcessor.notifyStateChanged(); };
+    swingLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.swingLocked = swingLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(aboutOverlay); aboutOverlay.setVisible(false);
 
@@ -560,6 +561,7 @@ void NewProjectAudioProcessorEditor::randomizePattern(bool allLayers) {
         }
     }
     updateUIFromData();
+    audioProcessor.notifyStateChanged();
     repaint();
 }
 
@@ -576,6 +578,7 @@ void NewProjectAudioProcessorEditor::openSavePresetDialog() {
 }
 
 void NewProjectAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
+    stepDragActive = false;
     float scale = (float)getWidth() / (float)BASE_WIDTH;
     int sidebarW = (int)(220 * scale);
     int mainX = sidebarW + (int)(10 * scale);
@@ -591,9 +594,13 @@ void NewProjectAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
     float stepWidth = (float)seqBounds.getWidth() / (float)numSteps;
 
     int idx = (int)((e.x - seqBounds.getX()) / stepWidth);
-    if (idx >= 0 && idx < numSteps) { layer.steps[idx].active = !layer.steps[idx].active; repaint(); }
+    if (idx >= 0 && idx < numSteps) { layer.steps[idx].active = !layer.steps[idx].active; audioProcessor.notifyStateChanged(); repaint(); }
 }
 void NewProjectAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
+    // A small movement while clicking is not a drag, otherwise the click would undo itself
+    if (!stepDragActive && e.getDistanceFromDragStart() < 4) return;
+    stepDragActive = true;
+
     float scale = (float)getWidth() / (float)BASE_WIDTH;
     int sidebarW = (int)(220 * scale);
     int mainX = sidebarW + (int)(10 * scale);
@@ -614,7 +621,8 @@ void NewProjectAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
         float nY = 1.0f - ((float)(e.y - seqBounds.getY()) / h);
         layer.steps[idx].noteOffset = juce::jlimit(-24, 24, (int)juce::jmap(nY, 0.0f, 1.0f, -24.0f, 24.0f));
         if (!layer.steps[idx].active) layer.steps[idx].active = true;
+        audioProcessor.notifyStateChanged();
         repaint();
     }
 }
-void NewProjectAudioProcessorEditor::timerCallback() { bool c = chaosToggle.getToggleState(); juce::String s = c ? " (CHAOS)" : ""; genAllBtn.setButtonText("GEN ALL" + s); juce::String ln = (currentLayerIndex == 0 ? "A" : (currentLayerIndex == 1 ? "B" : "C")); genCurrBtn.setButtonText("GEN " + ln + s); repaint(); }
+void NewProjectAudioProcessorEditor::timerCallback() { if (audioProcessor.consumeStateLoadedFlag()) updateUIFromData(); bool c = chaosToggle.getToggleState(); juce::String s = c ? " (CHAOS)" : ""; genAllBtn.setButtonText("GEN ALL" + s); juce::String ln = (currentLayerIndex == 0 ? "A" : (currentLayerIndex == 1 ? "B" : "C")); genCurrBtn.setButtonText("GEN " + ln + s); repaint(); }

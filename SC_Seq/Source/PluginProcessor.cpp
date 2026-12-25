@@ -221,7 +221,12 @@ void NewProjectAudioProcessor::setStateInformation(const void* data, int sizeInB
         if (lastUIHeight < 100) lastUIHeight = 650;
 
         mySequencer.fromXml(*xml);
+        stateLoaded = true;
     }
+}
+
+void NewProjectAudioProcessor::notifyStateChanged() {
+    updateHostDisplay(juce::AudioProcessorListener::ChangeDetails().withNonParameterStateChanged(true));
 }
 
 const juce::String NewProjectAudioProcessor::getName() const { return JucePlugin_Name; }
@@ -240,9 +245,14 @@ void NewProjectAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBl
     for (auto& rt : layerRuntime) {
         rt.currentStep = 0; rt.currentOctave = 0;
         rt.samplesProcessed = 0; rt.isMovingForward = true;
+        rt.stepPending = true; rt.swingCounter = 0; rt.gridPos = 0.0; rt.lastRateIndex = -1;
     }
     activeInputNote = -1;
+    numHeldNotes = 0;
+    clockBeats = 0.0;
+    followsHost = false;
     activeNotes.clear();
+    activeNotes.reserve(128);
 }
 
 void NewProjectAudioProcessor::releaseResources() {}
@@ -253,113 +263,206 @@ bool NewProjectAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts
     return true;
 }
 
+double NewProjectAudioProcessor::getStepLengthInBeats(int rateIndex) {
+    switch (rateIndex) {
+    case 0: return 1.0;
+    case 1: return 0.5;
+    case 3: return 0.125;
+    case 4: return 1.0 / 3.0;
+    case 5: return 1.0 / 6.0;
+    default: return 0.25;
+    }
+}
+
+void NewProjectAudioProcessor::removeHeldNote(int note) {
+    int kept = 0;
+    for (int i = 0; i < numHeldNotes; ++i)
+        if (heldNotes[(size_t)i] != note) heldNotes[(size_t)kept++] = heldNotes[(size_t)i];
+    numHeldNotes = kept;
+}
+
+void NewProjectAudioProcessor::handleIncomingMidi(const juce::MidiMessage& msg) {
+    if (msg.isNoteOn()) {
+        removeHeldNote(msg.getNoteNumber());
+        heldNotes[(size_t)numHeldNotes++] = msg.getNoteNumber();
+        activeInputNote = msg.getNoteNumber();
+
+        for (int i = 0; i < 3; ++i) {
+            auto& rt = layerRuntime[(size_t)i];
+            auto& settings = mySequencer.layers[(size_t)i].settings;
+            rt.currentOctave = 0; rt.isMovingForward = true;
+            rt.currentStep = (settings.direction == 1) ? settings.numSteps - 1 : 0;
+            rt.stepPending = true;
+            rt.swingCounter = 0;
+            rt.lastRateIndex = settings.rateIndex;
+
+            // The first step plays at once, the following ones sit on the host grid
+            const double step = getStepLengthInBeats(settings.rateIndex);
+            rt.gridPos = followsHost ? std::round(clockBeats / step) * step : clockBeats;
+        }
+    }
+    else if (msg.isNoteOff()) {
+        removeHeldNote(msg.getNoteNumber());
+        // Fall back to the newest note that is still held, the pattern keeps running
+        activeInputNote = numHeldNotes > 0 ? heldNotes[(size_t)(numHeldNotes - 1)] : -1;
+    }
+    else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
+        numHeldNotes = 0;
+        activeInputNote = -1;
+        for (auto& n : activeNotes) n.samplesRemaining = 0;
+    }
+}
+
+void NewProjectAudioProcessor::startNote(int note, float velocity, int lengthInSamples, juce::MidiBuffer& output, int samplePos) {
+    for (auto it = activeNotes.begin(); it != activeNotes.end(); ++it) {
+        if (it->noteNumber != note) continue;
+        if (it->justStarted) {
+            // Another layer plays the same pitch at the same time: one note with the longer gate
+            it->samplesRemaining = juce::jmax(it->samplesRemaining, lengthInSamples);
+            return;
+        }
+        // Still sounding: end it first, so its note-off cannot cut the new note later
+        output.addEvent(juce::MidiMessage::noteOff(1, note), samplePos);
+        activeNotes.erase(it);
+        break;
+    }
+    output.addEvent(juce::MidiMessage::noteOn(1, note, velocity), samplePos);
+    activeNotes.push_back({ note, lengthInSamples, true });
+}
+
+void NewProjectAudioProcessor::advanceStep(LayerRuntime& rt, const LayerSettings& settings) {
+    int dir = settings.direction;
+    int octRange = settings.octaveRange;
+    int numSteps = settings.numSteps;
+    auto advOct = [&]() { rt.currentOctave++; if (rt.currentOctave >= octRange) rt.currentOctave = 0; };
+
+    if (dir == 0) { rt.currentStep++; if (rt.currentStep >= numSteps) { rt.currentStep = 0; advOct(); } }
+    else if (dir == 1) { rt.currentStep--; if (rt.currentStep < 0) { rt.currentStep = numSteps - 1; advOct(); } }
+    else if (dir == 2) {
+        if (rt.isMovingForward) { rt.currentStep++; if (rt.currentStep >= numSteps) { rt.currentStep = numSteps - 2; if (rt.currentStep < 0) rt.currentStep = 0; rt.isMovingForward = false; } }
+        else { rt.currentStep--; if (rt.currentStep < 0) { rt.currentStep = 1; if (rt.currentStep >= numSteps) rt.currentStep = 0; rt.isMovingForward = true; advOct(); } }
+    }
+    else if (dir == 3) {
+        juce::Random r; rt.currentStep = r.nextInt(numSteps);
+        if (octRange > 1) rt.currentOctave = r.nextInt(octRange); else rt.currentOctave = 0;
+    }
+}
+
 void NewProjectAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
 
-    for (const auto metadata : midiMessages) {
-        auto msg = metadata.getMessage();
-        if (msg.isNoteOn()) {
-            activeInputNote = msg.getNoteNumber();
-            for (int i = 0; i < 3; ++i) {
-                auto& rt = layerRuntime[i];
-                auto& data = mySequencer.layers[i];
-                rt.samplesProcessed = 0; rt.currentOctave = 0; rt.isMovingForward = true;
-                if (data.settings.direction == 1) rt.currentStep = data.settings.numSteps - 1;
-                else rt.currentStep = 0;
+    incomingMidi.clear();
+    incomingMidi.swapWith(midiMessages);
+
+    double bpm = 120.0;
+    bool hostPlaying = false;
+    double hostPpq = 0.0;
+    if (auto* ph = getPlayHead()) {
+        if (auto pos = ph->getPosition(); pos.hasValue()) {
+            if (pos->getBpm().hasValue() && *pos->getBpm() > 0.0) bpm = *pos->getBpm();
+            if (pos->getIsPlaying() && pos->getPpqPosition().hasValue()) { hostPlaying = true; hostPpq = *pos->getPpqPosition(); }
+        }
+    }
+    const double samplesPerBeat = getSampleRate() * 60.0 / bpm;
+    const double beatsPerSample = 1.0 / samplesPerBeat;
+
+    if (hostPlaying) {
+        // Start, loop or jump: carry the running step over and put it back on the grid
+        const double jump = hostPpq - clockBeats;
+        if (!followsHost || std::abs(jump) > 0.02) {
+            for (auto& rt : layerRuntime) {
+                const double step = getStepLengthInBeats(rt.lastRateIndex);
+                rt.gridPos = std::round((rt.gridPos + jump) / step) * step;
             }
         }
-        else if (msg.isNoteOff() && msg.getNoteNumber() == activeInputNote) {
-            activeInputNote = -1;
-        }
+        clockBeats = hostPpq;
     }
-    midiMessages.clear();
-
-    double samplesPerBeat = getSampleRate() * 60.0 / 120.0;
-    if (auto* ph = getPlayHead()) {
-        if (auto pos = ph->getPosition(); pos.hasValue())
-            if (pos->getBpm().hasValue()) samplesPerBeat = getSampleRate() * 60.0 / *pos->getBpm();
-    }
+    followsHost = hostPlaying;
 
     int numSamples = buffer.getNumSamples();
+    auto midiIt = incomingMidi.begin();
+    const auto midiEnd = incomingMidi.end();
+
     for (int s = 0; s < numSamples; ++s) {
+        for (; midiIt != midiEnd && (*midiIt).samplePosition <= s; ++midiIt)
+            handleIncomingMidi((*midiIt).getMessage());
+
         if (activeInputNote >= 0) {
 
             // --- GLOBAL SOLO CHECK ---
             bool anySoloActive = false;
-            for (int i = 0; i < 3; ++i) if (mySequencer.layers[i].settings.isSoloed) anySoloActive = true;
+            for (auto& l : mySequencer.layers) if (l.settings.isSoloed) anySoloActive = true;
 
             for (int i = 0; i < 3; ++i) {
-                auto& layer = mySequencer.layers[i];
-                if (!layer.settings.isActive) continue;
+                auto& layer = mySequencer.layers[(size_t)i];
+                auto& rt = layerRuntime[(size_t)i];
 
-                // MUTE / SOLO Logic
-                if (anySoloActive && !layer.settings.isSoloed) continue;
-                if (!anySoloActive && layer.settings.isMuted) continue;
+                // MUTE / SOLO Logic: silent layers keep running so they come back in time
+                bool audible = layer.settings.isActive;
+                if (anySoloActive && !layer.settings.isSoloed) audible = false;
+                if (!anySoloActive && layer.settings.isMuted) audible = false;
 
-                auto& rt = layerRuntime[i];
+                const int rateIndex = layer.settings.rateIndex;
+                const double step = getStepLengthInBeats(rateIndex);
+                // Same rules as the MIDI export: no swing on triplets
+                const double swing = (rateIndex < 4) ? step * layer.settings.swing : 0.0;
 
-                float multiplier = 0.25f;
-                switch (layer.settings.rateIndex) {
-                case 0: multiplier = 1.0f; break; case 1: multiplier = 0.5f; break;
-                case 2: multiplier = 0.25f; break; case 3: multiplier = 0.125f; break;
-                case 4: multiplier = 1.0f / 3.0f; break; case 5: multiplier = 1.0f / 6.0f; break;
+                if (rateIndex != rt.lastRateIndex) {
+                    rt.lastRateIndex = rateIndex;
+                    if (followsHost) rt.gridPos = std::round(rt.gridPos / step) * step;
                 }
 
-                int baseSamps = (int)(samplesPerBeat * multiplier);
-                if (baseSamps < 1) baseSamps = 1;
-                int stepDuration = baseSamps;
-                int swingOffset = (int)(baseSamps * layer.settings.swing);
-                if ((rt.currentStep % 2) == 0) stepDuration += swingOffset; else stepDuration -= swingOffset;
-                if (stepDuration < 1) stepDuration = 1;
+                // The step after a long one starts late by the swing amount
+                auto nextStepStart = [&]() { return rt.gridPos + step + ((rt.swingCounter % 2) == 0 ? swing : 0.0); };
 
-                if (rt.samplesProcessed == 0) {
+                if (!rt.stepPending && clockBeats + 0.5 * beatsPerSample >= nextStepStart()) {
+                    rt.gridPos += step;
+                    rt.swingCounter++;
+                    advanceStep(rt, layer.settings);
+                    rt.stepPending = true;
+
+                    // Too far behind (rate or position changed): continue from here instead of rushing
+                    if (clockBeats + 0.5 * beatsPerSample >= nextStepStart())
+                        rt.gridPos = followsHost ? std::floor((clockBeats + 0.5 * beatsPerSample) / step) * step : clockBeats;
+                }
+
+                if (rt.stepPending) {
+                    rt.stepPending = false;
                     if (rt.currentStep >= layer.settings.numSteps) rt.currentStep = 0;
                     if (rt.currentStep < 0) rt.currentStep = 0;
-                    auto& step = layer.steps[rt.currentStep];
-                    if (step.active) {
+                    auto& currentStep = layer.steps[(size_t)rt.currentStep];
+                    if (currentStep.active && audible) {
                         int transposeDelta = activeInputNote - 60;
                         int rootBase = 60 + layer.settings.rootNote;
                         int octShift = rt.currentOctave * 12;
                         int transpose = layer.settings.transpose;
-                        int interval = SequencerData::quantizeNote(step.noteOffset, layer.settings.scaleType);
+                        int interval = SequencerData::quantizeNote(currentStep.noteOffset, layer.settings.scaleType);
 
                         int finalNote = juce::jlimit(0, 127, rootBase + transposeDelta + interval + octShift + transpose);
 
-                        midiMessages.addEvent(juce::MidiMessage::noteOn(1, finalNote, step.velocity), s);
-                        int gateLen = (int)(stepDuration * layer.settings.gateLength);
-                        activeNotes.push_back({ finalNote, gateLen });
-                    }
-                }
-                rt.samplesProcessed++;
-                if (rt.samplesProcessed >= stepDuration) {
-                    rt.samplesProcessed = 0;
-                    int dir = layer.settings.direction;
-                    int octRange = layer.settings.octaveRange;
-                    int numSteps = layer.settings.numSteps;
-                    auto advOct = [&]() { rt.currentOctave++; if (rt.currentOctave >= octRange) rt.currentOctave = 0; };
-
-                    if (dir == 0) { rt.currentStep++; if (rt.currentStep >= numSteps) { rt.currentStep = 0; advOct(); } }
-                    else if (dir == 1) { rt.currentStep--; if (rt.currentStep < 0) { rt.currentStep = numSteps - 1; advOct(); } }
-                    else if (dir == 2) {
-                        if (rt.isMovingForward) { rt.currentStep++; if (rt.currentStep >= numSteps) { rt.currentStep = numSteps - 2; if (rt.currentStep < 0)rt.currentStep = 0; rt.isMovingForward = false; } }
-                        else { rt.currentStep--; if (rt.currentStep < 0) { rt.currentStep = 1; if (rt.currentStep >= numSteps)rt.currentStep = 0; rt.isMovingForward = true; advOct(); } }
-                    }
-                    else if (dir == 3) {
-                        juce::Random r; rt.currentStep = r.nextInt(numSteps);
-                        if (octRange > 1) rt.currentOctave = r.nextInt(octRange); else rt.currentOctave = 0;
+                        const double stepBeats = (rt.swingCounter % 2) == 0 ? step + swing : step - swing;
+                        int gateLen = (int)(stepBeats * samplesPerBeat * layer.settings.gateLength);
+                        startNote(finalNote, currentStep.velocity, gateLen, midiMessages, s);
                     }
                 }
             }
         }
-        for (int k = activeNotes.size() - 1; k >= 0; --k) {
-            activeNotes[k].samplesRemaining--;
-            if (activeNotes[k].samplesRemaining <= 0) {
-                midiMessages.addEvent(juce::MidiMessage::noteOff(1, activeNotes[k].noteNumber), s);
+        for (int k = (int)activeNotes.size() - 1; k >= 0; --k) {
+            auto& n = activeNotes[(size_t)k];
+            n.justStarted = false;
+            n.samplesRemaining--;
+            if (n.samplesRemaining <= 0) {
+                midiMessages.addEvent(juce::MidiMessage::noteOff(1, n.noteNumber), s);
                 activeNotes.erase(activeNotes.begin() + k);
             }
         }
+        clockBeats += beatsPerSample;
     }
+
+    // Events without a sample of their own (empty blocks)
+    for (; midiIt != midiEnd; ++midiIt)
+        handleIncomingMidi((*midiIt).getMessage());
 }
 
 bool NewProjectAudioProcessor::hasEditor() const { return true; }
