@@ -1,6 +1,16 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+namespace
+{
+    // Everything stored next to the parameters. Must not end up in apvts.state, or later saves contain stale copies
+    void removeCustomStateChildren (juce::XmlElement& xml)
+    {
+        for (const char* name : { "GrimoireMeta", "RitualSeq", "SampleLayers", "CustomWavetables", "MidiLearn", "LayerFlags" })
+            xml.deleteAllChildElementsWithTagName (name);
+    }
+}
+
 NoctilithAudioProcessor::NoctilithAudioProcessor()
 #ifndef JucePlugin_PreferredChannelConfigurations
     : AudioProcessor (BusesProperties()
@@ -18,6 +28,34 @@ NoctilithAudioProcessor::NoctilithAudioProcessor()
         cc.store (nullptr, std::memory_order_relaxed);
     for (auto& n : liveActiveNotes)
         n.store (false, std::memory_order_relaxed);
+
+    for (int l = 0; l < Noctilith::kNumLayers; ++l)
+    {
+        const juce::String pre = "L" + juce::String (l) + "_";
+        auto& lp = layerParams[static_cast<size_t> (l)];
+        lp.on       = apvts.getRawParameterValue (pre + "on");
+        lp.engine   = apvts.getRawParameterValue (pre + "engine");
+        lp.wt       = apvts.getRawParameterValue (pre + "wt");
+        lp.noise    = apvts.getRawParameterValue (pre + "noise");
+        lp.smpMode  = apvts.getRawParameterValue (pre + "smpMode");
+        lp.level    = apvts.getRawParameterValue (pre + "level");
+        lp.morph    = apvts.getRawParameterValue (pre + "morph");
+        lp.semi     = apvts.getRawParameterValue (pre + "semi");
+        lp.detune   = apvts.getRawParameterValue (pre + "detune");
+        lp.pan      = apvts.getRawParameterValue (pre + "pan");
+        lp.rev      = apvts.getRawParameterValue (pre + "rev");
+        lp.key      = apvts.getRawParameterValue (pre + "key");
+        lp.smpStart = apvts.getRawParameterValue (pre + "smpStart");
+        lp.smpEnd   = apvts.getRawParameterValue (pre + "smpEnd");
+    }
+    for (int m = 0; m < 6; ++m)
+    {
+        const juce::String mp = "mod" + juce::String (m) + "_";
+        auto& ptrs = modParams[static_cast<size_t> (m)];
+        ptrs.src = apvts.getRawParameterValue (mp + "src");
+        ptrs.dst = apvts.getRawParameterValue (mp + "dst");
+        ptrs.amt = apvts.getRawParameterValue (mp + "amt");
+    }
 
     loadFactoryPreset (0);
 }
@@ -275,6 +313,9 @@ void NoctilithAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     lastSeqSubTrigger = -1;
     activeSeqNotes.clear();
     heldMidiNotes.clear();
+    activeSeqNotes.reserve (128);
+    heldMidiNotes.reserve (128);
+    prevSeqOn = false;
     arpChordIndex = 0;
 }
 
@@ -354,13 +395,17 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     // Drain Lock-Free On-Screen Mini-Keyboard MIDI Events into midiMessages
     uint32_t uiReadIdx = uiMidiRead.load (std::memory_order_relaxed);
     const uint32_t uiWriteIdx = uiMidiWrite.load (std::memory_order_acquire);
+    int uiEventPos = 0; // releases go to the block end, so a quick click inside one block still sounds
     while (uiReadIdx != uiWriteIdx)
     {
         const auto ev = uiMidiQueue[uiReadIdx % kUiMidiQueueSize];
         if (ev.isOn != 0)
-            midiMessages.addEvent (juce::MidiMessage::noteOn (1, static_cast<int> (ev.note), static_cast<juce::uint8> (ev.vel)), 0);
+            midiMessages.addEvent (juce::MidiMessage::noteOn (1, static_cast<int> (ev.note), static_cast<juce::uint8> (ev.vel)), uiEventPos);
         else
-            midiMessages.addEvent (juce::MidiMessage::noteOff (1, static_cast<int> (ev.note)), 0);
+        {
+            uiEventPos = numSamples - 1;
+            midiMessages.addEvent (juce::MidiMessage::noteOff (1, static_cast<int> (ev.note)), uiEventPos);
+        }
         ++uiReadIdx;
     }
     uiMidiRead.store (uiReadIdx, std::memory_order_release);
@@ -379,6 +424,7 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     const float  chaosAmt  = apvts.getRawParameterValue ("chaosDepth")->load() * 0.01f * (0.3f + 0.9f * macroDrift);
 
     orbitPhase = std::fmod (orbitPhase + orbitRate * blockSec, 1.0);
+    orbitPhaseY = std::fmod (orbitPhaseY + orbitRate * 1.618 * blockSec, 1.0); // own phase: no jump when X wraps
     lfo1Phase  = std::fmod (lfo1Phase  + lfo1Rate  * blockSec, 1.0);
     lfo2Phase  = std::fmod (lfo2Phase  + lfo2Rate  * blockSec, 1.0);
 
@@ -390,7 +436,8 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         modRng = modRng * 1664525u + 1013904223u;
         chaosTarget = (static_cast<float> ((modRng >> 8) & 0xFFFFu) / 32767.5f) - 1.0f;
     }
-    chaosValue = chaosValue * 0.96f + chaosTarget * 0.04f;
+    const float chaosSmooth = static_cast<float> (std::exp (-blockSec / 0.25)); // same speed at every block size
+    chaosValue = chaosValue * chaosSmooth + chaosTarget * (1.0f - chaosSmooth);
 
     const float lfo1Val = static_cast<float> (std::sin (lfo1Phase * juce::MathConstants<double>::twoPi));
     const float lfo2Val = static_cast<float> (std::sin (lfo2Phase * juce::MathConstants<double>::twoPi));
@@ -400,10 +447,10 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     std::array<float, 10> modDest {};
     for (int m = 0; m < 6; ++m)
     {
-        const juce::String mp = "mod" + juce::String (m) + "_";
-        const int srcIdx = juce::jlimit (0, 5, static_cast<int> (apvts.getRawParameterValue (mp + "src")->load()));
-        const int dstIdx = juce::jlimit (0, 9, static_cast<int> (apvts.getRawParameterValue (mp + "dst")->load()));
-        const float amt  = apvts.getRawParameterValue (mp + "amt")->load() * 0.01f;
+        const auto& ptrs = modParams[static_cast<size_t> (m)];
+        const int srcIdx = juce::jlimit (0, 5, static_cast<int> (ptrs.src->load()));
+        const int dstIdx = juce::jlimit (0, 9, static_cast<int> (ptrs.dst->load()));
+        const float amt  = ptrs.amt->load() * 0.01f;
         if (srcIdx > 0 && std::abs (amt) > 0.001f)
             modDest[static_cast<size_t> (dstIdx)] += srcVals[srcIdx] * amt;
     }
@@ -411,7 +458,7 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     // Lissajous figure-8 eldritch orbit + Mod Matrix Ritual X/Y!
     const float orbX = static_cast<float> (std::sin (orbitPhase * juce::MathConstants<double>::twoPi)) * 0.45f * orbitDepth
                      + chaosValue * 0.16f * chaosAmt + modDest[3] * 0.5f;
-    const float orbY = static_cast<float> (std::sin (orbitPhase * juce::MathConstants<double>::twoPi * 1.618)) * 0.45f * orbitDepth
+    const float orbY = static_cast<float> (std::sin (orbitPhaseY * juce::MathConstants<double>::twoPi)) * 0.45f * orbitDepth
                      - chaosValue * 0.14f * chaosAmt + modDest[4] * 0.5f;
 
     const float effMorphX = juce::jlimit (0.0f, 1.0f, baseMorphX + orbX);
@@ -440,24 +487,24 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     vp.anySolo = false;
     for (int l = 0; l < Noctilith::kNumLayers; ++l)
     {
-        const juce::String pre = "L" + juce::String (l) + "_";
+        const auto& ptrs = layerParams[static_cast<size_t> (l)];
         auto& lp = vp.layers[static_cast<size_t> (l)];
-        lp.enabled        = apvts.getRawParameterValue (pre + "on")->load() > 0.5f;
+        lp.enabled        = ptrs.on->load() > 0.5f;
         lp.solo           = isLayerSoloed (l);
         if (lp.solo) vp.anySolo = true;
-        lp.engineType     = static_cast<int> (apvts.getRawParameterValue (pre + "engine")->load());
-        lp.wavetableIdx   = static_cast<int> (apvts.getRawParameterValue (pre + "wt")->load());
-        lp.noiseModeIdx   = static_cast<int> (apvts.getRawParameterValue (pre + "noise")->load());
-        lp.samplePlayMode = static_cast<int> (apvts.getRawParameterValue (pre + "smpMode")->load());
-        lp.level          = apvts.getRawParameterValue (pre + "level")->load() * 0.01f;
-        lp.morph          = apvts.getRawParameterValue (pre + "morph")->load() * 0.01f;
-        lp.semi           = apvts.getRawParameterValue (pre + "semi")->load();
-        lp.detuneCents    = apvts.getRawParameterValue (pre + "detune")->load();
-        lp.pan            = apvts.getRawParameterValue (pre + "pan")->load() * 0.01f;
-        lp.reverse        = apvts.getRawParameterValue (pre + "rev")->load() > 0.5f;
-        lp.keytrack       = apvts.getRawParameterValue (pre + "key")->load() > 0.5f;
-        lp.sampleStart    = apvts.getRawParameterValue (pre + "smpStart")->load();
-        lp.sampleEnd      = apvts.getRawParameterValue (pre + "smpEnd")->load();
+        lp.engineType     = static_cast<int> (ptrs.engine->load());
+        lp.wavetableIdx   = static_cast<int> (ptrs.wt->load());
+        lp.noiseModeIdx   = static_cast<int> (ptrs.noise->load());
+        lp.samplePlayMode = static_cast<int> (ptrs.smpMode->load());
+        lp.level          = ptrs.level->load() * 0.01f;
+        lp.morph          = ptrs.morph->load() * 0.01f;
+        lp.semi           = ptrs.semi->load();
+        lp.detuneCents    = ptrs.detune->load();
+        lp.pan            = ptrs.pan->load() * 0.01f;
+        lp.reverse        = ptrs.rev->load() > 0.5f;
+        lp.keytrack       = ptrs.key->load() > 0.5f;
+        lp.sampleStart    = ptrs.smpStart->load();
+        lp.sampleEnd      = ptrs.smpEnd->load();
     }
 
     // 3. Handle Drone Latch Switch (Root + Sinister Interval)
@@ -483,13 +530,198 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     }
     prevDroneOn = droneOn;
 
-    // 4. Process Incoming MIDI Events (Poly + Modwheel CC1 + Velocity + Chord Arp tracking!)
     const bool seqOn = apvts.getRawParameterValue ("seqOn")->load() > 0.5f;
+    if (seqOn != prevSeqOn)
+    {
+        // Keys held across the switch would never get their note-off
+        triggerNoteOff (-1, false);
+        activeSeqNotes.clear();
+        prevSeqOn = seqOn;
+    }
+    if (panicRequested.exchange (false, std::memory_order_acq_rel))
+    {
+        heldMidiNotes.clear();
+        triggerNoteOff (-1, false);
+    }
 
+    // Transport for the sequencer
+    double bpm = static_cast<double> (apvts.getRawParameterValue ("seqBpm")->load());
+    bool hostPlaying = false;
+    double hostPpq = seqPpqAccum;
+
+    if (auto* ph = getPlayHead())
+    {
+        if (const auto pos = ph->getPosition())
+        {
+            if (const auto hb = pos->getBpm())
+                if (*hb > 20.0 && *hb < 400.0) bpm = *hb;
+            hostPlaying = pos->getIsPlaying();
+            if (hostPlaying)
+                if (const auto hp = pos->getPpqPosition()) hostPpq = *hp;
+        }
+    }
+    const double ppqPerSample = (bpm / 60.0) / currentSampleRate;
+
+    // 5. Ritual Dark Sequencer & True Chord Arpeggiator (with Ratchets & Micro-Detune!)
+    // Evaluated at sample position pos, returns the number of samples until it has to run again
+    const auto updateSequencer = [&] (int pos) -> int
+    {
+        const bool seqShouldRun = seqOn && (hostPlaying || ! heldMidiNotes.empty() || droneOn);
+        if (seqShouldRun)
+        {
+            static constexpr double kRatePpq[4] = { 2.0, 1.0, 0.5, 0.25 };
+            const int arpMode   = static_cast<int> (apvts.getRawParameterValue ("seqArpMode")->load());
+            const int rateIdx   = static_cast<int> (apvts.getRawParameterValue ("seqRate")->load());
+            const int scaleIdx  = static_cast<int> (apvts.getRawParameterValue ("seqScale")->load());
+            const int seqLen    = juce::jlimit (1, 16, static_cast<int> (apvts.getRawParameterValue ("seqSteps")->load()));
+            const float microDt = apvts.getRawParameterValue ("seqDetune")->load();
+            const double stepPpq = kRatePpq[juce::jlimit (0, 3, rateIdx)];
+
+            const double curPpq = hostPlaying ? hostPpq + static_cast<double> (pos) * ppqPerSample : seqPpqAccum;
+
+            const double stepFloat = juce::jmax (0.0, curPpq) / stepPpq + 1.0e-6; // rounding guard at step edges
+            const juce::int64 absoluteStep = static_cast<juce::int64> (std::floor (stepFloat));
+            const int curStep = static_cast<int> (absoluteStep % seqLen);
+            const double stepFrac = stepFloat - std::floor (stepFloat);
+            liveSeqStep.store (curStep, std::memory_order_relaxed);
+
+            const auto& st = ritualSeq.getStep (curStep);
+            const int rat = juce::jlimit (1, 3, st.ratchet.load (std::memory_order_relaxed));
+            const int subIdx = juce::jlimit (0, rat - 1, static_cast<int> (stepFrac * static_cast<double> (rat)));
+            const juce::int64 combinedTriggerId = absoluteStep * 4 + subIdx; // absolute, so a 1-step sequence repeats too
+
+            if (combinedTriggerId != lastSeqSubTrigger)
+            {
+                lastSeqSubTrigger = combinedTriggerId;
+
+                for (int n : activeSeqNotes)
+                    triggerNoteOff (n, false);
+                activeSeqNotes.clear();
+
+                if (st.active.load (std::memory_order_relaxed))
+                {
+                    modRng = modRng * 1664525u + 1013904223u;
+                    const float rProb = static_cast<float> ((modRng >> 8) & 0xFFFFu) / 65535.0f;
+                    if (rProb <= st.probability.load (std::memory_order_relaxed))
+                    {
+                        modRng = modRng * 1664525u + 1013904223u;
+                        const float dtRand = ((static_cast<float> ((modRng >> 8) & 0xFFFFu) / 32767.5f) - 1.0f) * microDt;
+                        const float vel = st.accent.load() ? 0.96f : 0.70f;
+                        const int qOff = Noctilith::RitualSeqData::quantizeToDarkScale (st.pitchOffset.load(), scaleIdx);
+
+                        if (arpMode == 5 && ! heldMidiNotes.empty()) // Chord Pulse!
+                        {
+                            for (int chordNote : heldMidiNotes)
+                            {
+                                const int n = juce::jlimit (18, 96, chordNote + (qOff / 12) * 12);
+                                triggerNoteOn (n, vel, false, vp, blockSamples, dtRand);
+                                activeSeqNotes.push_back (n);
+                            }
+                        }
+                        else
+                        {
+                            int chosenNote = heldMidiNotes.empty() ? droneRoot : heldMidiNotes[0];
+                            if (! heldMidiNotes.empty())
+                            {
+                                const int nHeld = static_cast<int> (heldMidiNotes.size());
+                                if (arpMode == 1) // Chord Up
+                                {
+                                    arpChordIndex = (arpChordIndex + 1) % nHeld;
+                                    chosenNote = heldMidiNotes[static_cast<size_t> (arpChordIndex)] + qOff;
+                                }
+                                else if (arpMode == 2) // Chord Down
+                                {
+                                    arpChordIndex = (arpChordIndex - 1 + nHeld) % nHeld;
+                                    chosenNote = heldMidiNotes[static_cast<size_t> (arpChordIndex)] + qOff;
+                                }
+                                else if (arpMode == 3) // Random Walk
+                                {
+                                    modRng = modRng * 1664525u + 1013904223u;
+                                    arpChordIndex = (arpChordIndex + ((modRng & 1u) ? 1 : (nHeld - 1))) % nHeld;
+                                    chosenNote = heldMidiNotes[static_cast<size_t> (arpChordIndex)] + qOff;
+                                }
+                                else if (arpMode == 4) // Chaos Drift
+                                {
+                                    modRng = modRng * 1664525u + 1013904223u;
+                                    const int rIdx = static_cast<int> ((modRng >> 8) % static_cast<uint32_t> (nHeld));
+                                    const int octShift = (static_cast<int> ((modRng >> 16) % 3u) - 1) * 12;
+                                    chosenNote = heldMidiNotes[static_cast<size_t> (rIdx)] + octShift + qOff;
+                                }
+                                else // Step Offset
+                                {
+                                    chosenNote = heldMidiRootNote + qOff;
+                                }
+                            }
+                            else
+                            {
+                                chosenNote = droneRoot + qOff;
+                            }
+
+                            const int clampedNote = juce::jlimit (18, 96, chosenNote);
+                            triggerNoteOn (clampedNote, vel, false, vp, blockSamples, dtRand);
+                            activeSeqNotes.push_back (clampedNote);
+                        }
+                    }
+                }
+            }
+
+            const double nextEdge = static_cast<double> (absoluteStep) + static_cast<double> (subIdx + 1) / static_cast<double> (rat);
+            return juce::jlimit (1, numSamples - pos, static_cast<int> (std::ceil ((nextEdge - stepFloat) * stepPpq / ppqPerSample)));
+        }
+        else
+        {
+            if (! activeSeqNotes.empty())
+            {
+                for (int n : activeSeqNotes)
+                    triggerNoteOff (n, false);
+                activeSeqNotes.clear();
+            }
+            lastSeqSubTrigger = -1;
+            liveSeqStep.store (-1, std::memory_order_relaxed);
+        }
+        return numSamples - pos;
+    };
+
+    // 6. Render Active Voices up to a sample position, so notes start and stop exactly where they belong
+    float* outL = buffer.getWritePointer (0);
+    float* outR = (buffer.getNumChannels() > 1) ? buffer.getWritePointer (1) : outL;
+    const float driftWave = lfo2Val * 0.6f + chaosValue * 0.4f;
+    int renderPos = 0;
+
+    const auto renderUpTo = [&] (int endPos)
+    {
+        while (renderPos < endPos)
+        {
+            const int segmentEnd = juce::jmin (endPos, renderPos + updateSequencer (renderPos));
+            if (! hostPlaying && seqOn && (droneOn || ! heldMidiNotes.empty()))
+                seqPpqAccum = std::fmod (seqPpqAccum + static_cast<double> (segmentEnd - renderPos) * ppqPerSample, 64.0);
+
+            for (int i = renderPos; i < segmentEnd; ++i)
+            {
+                float sL = 0.0f, sR = 0.0f;
+                for (auto& v : voices)
+                    if (v.isActive())
+                        v.renderSample (sL, sR, vp, wavetableBank, blockCustomWts, blockSamples, driftWave);
+
+                outL[i] = sL;
+                if (outR != outL) outR[i] = sR;
+            }
+            renderPos = segmentEnd;
+        }
+    };
+
+    // 4. Process Incoming MIDI Events (Poly + Modwheel CC1 + Velocity + Chord Arp tracking!)
     for (const auto metadata : midiMessages)
     {
+        renderUpTo (juce::jlimit (0, numSamples, metadata.samplePosition));
+
         const auto msg = metadata.getMessage();
-        if (msg.isController())
+        if (msg.isAllNotesOff() || msg.isAllSoundOff()) // are controllers too, so test them first
+        {
+            heldMidiNotes.clear();
+            triggerNoteOff (-1, false);
+        }
+        else if (msg.isController())
         {
             const int ccNum = msg.getControllerNumber();
             const float normVal = static_cast<float> (msg.getControllerValue()) / 127.0f;
@@ -535,147 +767,11 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             if (! seqOn)
                 triggerNoteOff (note, false);
         }
-        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-        {
-            heldMidiNotes.clear();
-            triggerNoteOff (-1, false);
-        }
     }
+    renderUpTo (numSamples);
 
-    // 5. Ritual Dark Sequencer & True Chord Arpeggiator (with Ratchets & Micro-Detune!)
-    double bpm = static_cast<double> (apvts.getRawParameterValue ("seqBpm")->load());
-    bool hostPlaying = false;
-    double hostPpq = seqPpqAccum;
-
-    if (auto* ph = getPlayHead())
-    {
-        if (const auto pos = ph->getPosition())
-        {
-            if (const auto hb = pos->getBpm())
-                if (*hb > 20.0 && *hb < 400.0) bpm = *hb;
-            hostPlaying = pos->getIsPlaying();
-            if (hostPlaying)
-                if (const auto hp = pos->getPpqPosition()) hostPpq = *hp;
-        }
-    }
-
-    const bool seqShouldRun = seqOn && (hostPlaying || ! heldMidiNotes.empty() || droneOn);
-    if (seqShouldRun)
-    {
-        static constexpr double kRatePpq[4] = { 2.0, 1.0, 0.5, 0.25 };
-        const int arpMode   = static_cast<int> (apvts.getRawParameterValue ("seqArpMode")->load());
-        const int rateIdx   = static_cast<int> (apvts.getRawParameterValue ("seqRate")->load());
-        const int scaleIdx  = static_cast<int> (apvts.getRawParameterValue ("seqScale")->load());
-        const int seqLen    = juce::jlimit (1, 16, static_cast<int> (apvts.getRawParameterValue ("seqSteps")->load()));
-        const float microDt = apvts.getRawParameterValue ("seqDetune")->load();
-        const double stepPpq = kRatePpq[juce::jlimit (0, 3, rateIdx)];
-
-        const double curPpq = hostPlaying ? hostPpq : seqPpqAccum;
-        if (! hostPlaying)
-            seqPpqAccum = std::fmod (seqPpqAccum + (bpm / 60.0) * blockSec, 64.0);
-        else
-            seqPpqAccum = hostPpq;
-
-        const double stepFloat = juce::jmax (0.0, curPpq) / stepPpq;
-        const int curStep = static_cast<int> (std::floor (stepFloat)) % seqLen;
-        const double stepFrac = stepFloat - std::floor (stepFloat);
-        liveSeqStep.store (curStep, std::memory_order_relaxed);
-
-        const auto& st = ritualSeq.getStep (curStep);
-        const int rat = juce::jlimit (1, 3, st.ratchet.load (std::memory_order_relaxed));
-        const int subIdx = juce::jlimit (0, rat - 1, static_cast<int> (stepFrac * static_cast<double> (rat)));
-        const int combinedTriggerId = curStep * 4 + subIdx;
-
-        if (combinedTriggerId != lastSeqSubTrigger)
-        {
-            lastSeqSubTrigger = combinedTriggerId;
-
-            for (int n : activeSeqNotes)
-                triggerNoteOff (n, false);
-            activeSeqNotes.clear();
-
-            if (st.active.load (std::memory_order_relaxed))
-            {
-                modRng = modRng * 1664525u + 1013904223u;
-                const float rProb = static_cast<float> ((modRng >> 8) & 0xFFFFu) / 65535.0f;
-                if (rProb <= st.probability.load (std::memory_order_relaxed))
-                {
-                    modRng = modRng * 1664525u + 1013904223u;
-                    const float dtRand = ((static_cast<float> ((modRng >> 8) & 0xFFFFu) / 32767.5f) - 1.0f) * microDt;
-                    const float vel = st.accent.load() ? 0.96f : 0.70f;
-                    const int qOff = Noctilith::RitualSeqData::quantizeToDarkScale (st.pitchOffset.load(), scaleIdx);
-
-                    if (arpMode == 5 && ! heldMidiNotes.empty()) // Chord Pulse!
-                    {
-                        for (int chordNote : heldMidiNotes)
-                        {
-                            const int n = juce::jlimit (18, 96, chordNote + (qOff / 12) * 12);
-                            triggerNoteOn (n, vel, false, vp, blockSamples, dtRand);
-                            activeSeqNotes.push_back (n);
-                        }
-                    }
-                    else
-                    {
-                        int chosenNote = heldMidiNotes.empty() ? droneRoot : heldMidiNotes[0];
-                        if (! heldMidiNotes.empty())
-                        {
-                            const int nHeld = static_cast<int> (heldMidiNotes.size());
-                            if (arpMode == 1) // Chord Up
-                            {
-                                arpChordIndex = (arpChordIndex + 1) % nHeld;
-                                chosenNote = heldMidiNotes[static_cast<size_t> (arpChordIndex)] + qOff;
-                            }
-                            else if (arpMode == 2) // Chord Down
-                            {
-                                arpChordIndex = (arpChordIndex - 1 + nHeld) % nHeld;
-                                chosenNote = heldMidiNotes[static_cast<size_t> (arpChordIndex)] + qOff;
-                            }
-                            else if (arpMode == 3) // Random Walk
-                            {
-                                modRng = modRng * 1664525u + 1013904223u;
-                                arpChordIndex = (arpChordIndex + ((modRng & 1u) ? 1 : (nHeld - 1))) % nHeld;
-                                chosenNote = heldMidiNotes[static_cast<size_t> (arpChordIndex)] + qOff;
-                            }
-                            else if (arpMode == 4) // Chaos Drift
-                            {
-                                modRng = modRng * 1664525u + 1013904223u;
-                                const int rIdx = static_cast<int> ((modRng >> 8) % static_cast<uint32_t> (nHeld));
-                                const int octShift = (static_cast<int> ((modRng >> 16) % 3u) - 1) * 12;
-                                chosenNote = heldMidiNotes[static_cast<size_t> (rIdx)] + octShift + qOff;
-                            }
-                            else // Step Offset
-                            {
-                                chosenNote = heldMidiRootNote + qOff;
-                            }
-                        }
-                        else
-                        {
-                            chosenNote = droneRoot + qOff;
-                        }
-
-                        const int clampedNote = juce::jlimit (18, 96, chosenNote);
-                        triggerNoteOn (clampedNote, vel, false, vp, blockSamples, dtRand);
-                        activeSeqNotes.push_back (clampedNote);
-                    }
-                }
-            }
-        }
-    }
-    else
-    {
-        if (! activeSeqNotes.empty())
-        {
-            for (int n : activeSeqNotes)
-                triggerNoteOff (n, false);
-            activeSeqNotes.clear();
-        }
-        lastSeqSubTrigger = -1;
-        liveSeqStep.store (-1, std::memory_order_relaxed);
-    }
-
-    // 6. Render Active Voices
-    float* outL = buffer.getWritePointer (0);
-    float* outR = (buffer.getNumChannels() > 1) ? buffer.getWritePointer (1) : outL;
+    if (hostPlaying && seqOn)
+        seqPpqAccum = hostPpq + static_cast<double> (numSamples) * ppqPerSample;
 
     int activeCount = 0;
     std::array<bool, 128> noteFlags {};
@@ -692,21 +788,6 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     for (int n = 0; n < 128; ++n)
         liveActiveNotes[static_cast<size_t> (n)].store (noteFlags[static_cast<size_t> (n)], std::memory_order_relaxed);
     activeVoiceCount.store (activeCount, std::memory_order_relaxed);
-
-    if (activeCount > 0)
-    {
-        const float driftWave = lfo2Val * 0.6f + chaosValue * 0.4f;
-        for (int i = 0; i < numSamples; ++i)
-        {
-            float sL = 0.0f, sR = 0.0f;
-            for (auto& v : voices)
-                if (v.isActive())
-                    v.renderSample (sL, sR, vp, wavetableBank, blockCustomWts, blockSamples, driftWave);
-
-            outL[i] = sL;
-            if (outR != outL) outR[i] = sR;
-        }
-    }
 
     // 7. Process Corrupt & Filter + Abyss Space FX Chain
     Noctilith::NoctilithFXParams fp;
@@ -784,7 +865,11 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
 void NoctilithAudioProcessor::setParamPlain (const juce::String& paramId, float plainVal)
 {
     if (auto* param = apvts.getParameter (paramId))
+    {
+        param->beginChangeGesture();
         param->setValueNotifyingHost (param->convertTo0to1 (plainVal));
+        param->endChangeGesture();
+    }
 }
 
 //==============================================================================
@@ -809,8 +894,32 @@ bool NoctilithAudioProcessor::undoLastChange()
 
     auto snap = std::move (undoStack.back());
     undoStack.pop_back();
-    setStateInformation (snap.getData(), static_cast<int> (snap.getSize()));
+    restoreSnapshot (snap);
     return true;
+}
+
+// Undo and A/B change the sound, but leave layer LOCK / SOLO and the MIDI Learn map as they are now
+void NoctilithAudioProcessor::restoreSnapshot (const juce::MemoryBlock& snap)
+{
+    std::array<bool, Noctilith::kNumLayers> locks {}, solos {};
+    for (int l = 0; l < Noctilith::kNumLayers; ++l)
+    {
+        locks[static_cast<size_t> (l)] = isLayerLocked (l);
+        solos[static_cast<size_t> (l)] = isLayerSoloed (l);
+    }
+    std::array<juce::RangedAudioParameter*, 128> ccMap {};
+    for (size_t c = 0; c < ccMap.size(); ++c)
+        ccMap[c] = ccParamMap[c].load (std::memory_order_acquire);
+
+    setStateInformation (snap.getData(), static_cast<int> (snap.getSize()));
+
+    for (int l = 0; l < Noctilith::kNumLayers; ++l)
+    {
+        setLayerLocked (l, locks[static_cast<size_t> (l)]);
+        setLayerSoloed (l, solos[static_cast<size_t> (l)]);
+    }
+    for (size_t c = 0; c < ccMap.size(); ++c)
+        ccParamMap[c].store (ccMap[c], std::memory_order_release);
 }
 
 void NoctilithAudioProcessor::toggleABSlot()
@@ -821,7 +930,7 @@ void NoctilithAudioProcessor::toggleABSlot()
         getStateInformation (slotAState);
         slotBActive = true;
         if (slotBState.getSize() > 0)
-            setStateInformation (slotBState.getData(), static_cast<int> (slotBState.getSize()));
+            restoreSnapshot (slotBState);
     }
     else
     {
@@ -829,7 +938,7 @@ void NoctilithAudioProcessor::toggleABSlot()
         getStateInformation (slotBState);
         slotBActive = false;
         if (slotAState.getSize() > 0)
-            setStateInformation (slotAState.getData(), static_cast<int> (slotAState.getSize()));
+            restoreSnapshot (slotAState);
     }
 }
 
@@ -1031,7 +1140,15 @@ void NoctilithAudioProcessor::lazyAll()
 //==============================================================================
 void NoctilithAudioProcessor::loadFactoryPreset (int idx)
 {
-    // Reset baseline safe values cleanly so switching presets never leaks stale state
+    // Everything back to its default first (except the user's drone, tempo and master level settings) ...
+    static const juce::StringArray keptParams { "droneOn", "droneRoot", "droneInterval", "seqBpm", "masterGain" };
+    for (auto* raw : getParameters())
+        if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (raw))
+            if (! keptParams.contains (param->paramID) && std::abs (param->getValue() - param->getDefaultValue()) > 1.0e-6f)
+                setParamPlain (param->paramID, param->convertFrom0to1 (param->getDefaultValue()));
+    ritualSeq.loadDarkPattern (0);
+
+    // ... then the baseline safe values, so switching presets never leaks stale state
     setParamPlain ("seqOn", 0.0f);
     setParamPlain ("seqArpMode", 0.0f);
     setParamPlain ("seqDetune", 6.0f);
@@ -1722,7 +1839,7 @@ void NoctilithAudioProcessor::writeMidiLearnToXml (juce::XmlElement& parent) con
 void NoctilithAudioProcessor::readMidiLearnFromXml (const juce::XmlElement& parent)
 {
     clearAllMidiLearn();
-    if (const auto* mlXml = parent.getChildByName ("MidiLearn"))
+    if (const auto* mlXml = Noctilith::getLastChildByName (parent, "MidiLearn"))
     {
         for (const auto* m : mlXml->getChildWithTagNameIterator ("Map"))
         {
@@ -1804,7 +1921,7 @@ bool NoctilithAudioProcessor::loadGrimoirePresetFile (const juce::File& file)
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return false;
 
-    if (const auto* meta = xml->getChildByName ("GrimoireMeta"))
+    if (const auto* meta = Noctilith::getLastChildByName (*xml, "GrimoireMeta"))
     {
         juce::StringArray loadedTags;
         loadedTags.addTokens (meta->getStringAttribute ("tags"), ",", "");
@@ -1821,6 +1938,7 @@ bool NoctilithAudioProcessor::loadGrimoirePresetFile (const juce::File& file)
     ritualSeq.readFromXml (*xml);
     samplePool.readPathsFromXml (*xml);
     wavetableBank.readCustomPathsFromXml (*xml);
+    removeCustomStateChildren (*xml);
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
     return true;
 }
@@ -1847,6 +1965,13 @@ void NoctilithAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         samplePool.writePathsToXml (*xml);
         wavetableBank.writeCustomPathsToXml (*xml);
         writeMidiLearnToXml (*xml);
+
+        auto* flags = xml->createNewChildElement ("LayerFlags");
+        for (int l = 0; l < Noctilith::kNumLayers; ++l)
+        {
+            flags->setAttribute ("lock" + juce::String (l), isLayerLocked (l) ? 1 : 0);
+            flags->setAttribute ("solo" + juce::String (l), isLayerSoloed (l) ? 1 : 0);
+        }
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -1856,7 +1981,7 @@ void NoctilithAudioProcessor::setStateInformation (const void* data, int sizeInB
     std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
-        if (const auto* meta = xml->getChildByName ("GrimoireMeta"))
+        if (const auto* meta = Noctilith::getLastChildByName (*xml, "GrimoireMeta"))
         {
             juce::StringArray loadedTags;
             loadedTags.addTokens (meta->getStringAttribute ("tags"), ",", "");
@@ -1869,6 +1994,15 @@ void NoctilithAudioProcessor::setStateInformation (const void* data, int sizeInB
         samplePool.readPathsFromXml (*xml);
         wavetableBank.readCustomPathsFromXml (*xml);
         readMidiLearnFromXml (*xml);
+
+        const auto* flags = Noctilith::getLastChildByName (*xml, "LayerFlags");
+        for (int l = 0; l < Noctilith::kNumLayers; ++l)
+        {
+            setLayerLocked (l, flags != nullptr && flags->getBoolAttribute ("lock" + juce::String (l), false));
+            setLayerSoloed (l, flags != nullptr && flags->getBoolAttribute ("solo" + juce::String (l), false));
+        }
+
+        removeCustomStateChildren (*xml);
         apvts.replaceState (juce::ValueTree::fromXml (*xml));
     }
 }

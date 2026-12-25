@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "DarkWavetables.h"
 #include <array>
 #include <memory>
 #include <random>
@@ -170,9 +171,10 @@ public:
     {
         if (layerIdx < 0 || layerIdx >= kNumLayers)
             return;
-        const juce::SpinLock::ScopedLockType sl (lock);
-        layerSamples[static_cast<size_t> (layerIdx)].reset();
+        setLayerSample (layerIdx, nullptr);
     }
+
+    void releaseRetiredAssets() { retiredSamples.releaseUnused(); }
 
     std::shared_ptr<const SampleAsset> getLayerSample (int layerIdx) const
     {
@@ -225,7 +227,7 @@ public:
         for (int l = 0; l < kNumLayers; ++l)
             clearLayerSample (l);
 
-        if (const auto* xml = parent.getChildByName ("SampleLayers"))
+        if (const auto* xml = getLastChildByName (parent, "SampleLayers"))
         {
             const auto savedFolder = xml->getStringAttribute ("poolFolder");
             if (savedFolder.isNotEmpty())
@@ -315,12 +317,19 @@ private:
             asset->previewPeaks[static_cast<size_t> (b)] = juce::jlimit (0.0f, 1.0f, mag);
         }
 
-        {
-            const juce::SpinLock::ScopedLockType sl (lock);
-            layerSamples[static_cast<size_t> (layerIdx)] = std::move (asset);
-        }
+        setLayerSample (layerIdx, std::move (asset));
         return true;
     }
+
+    void setLayerSample (int layerIdx, std::shared_ptr<const SampleAsset> asset)
+    {
+        {
+            const juce::SpinLock::ScopedLockType sl (lock);
+            layerSamples[static_cast<size_t> (layerIdx)].swap (asset);
+        }
+        retiredSamples.retire (std::move (asset));
+    }
+
     void saveFolderSetting() const
     {
         juce::XmlElement root ("NoctilithSettings");
@@ -352,6 +361,7 @@ private:
 
     mutable juce::SpinLock lock;
     std::array<std::shared_ptr<const SampleAsset>, kNumLayers> layerSamples;
+    RetiredAssets<SampleAsset> retiredSamples;
     std::array<int, kNumLayers> layerPoolIndex { 0, 0, 0, 0 };
 };
 

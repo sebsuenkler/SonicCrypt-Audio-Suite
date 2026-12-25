@@ -103,7 +103,7 @@ public:
 
             if (auto xml = juce::XmlDocument::parse (f))
             {
-                if (auto* meta = xml->getChildByName ("GrimoireMeta"))
+                if (auto* meta = getLastChildByName (*xml, "GrimoireMeta"))
                 {
                     const auto n = meta->getStringAttribute ("name");
                     if (n.isNotEmpty()) e.name = n;
@@ -188,7 +188,7 @@ public:
             return false;
         if (auto xml = juce::XmlDocument::parse (file))
         {
-            auto* meta = xml->getChildByName ("GrimoireMeta");
+            auto* meta = getLastChildByName (*xml, "GrimoireMeta");
             if (meta == nullptr)
                 meta = xml->createNewChildElement ("GrimoireMeta");
             if (newCategory.isNotEmpty())
@@ -205,7 +205,7 @@ public:
             return false;
         if (auto xml = juce::XmlDocument::parse (file))
         {
-            auto* meta = xml->getChildByName ("GrimoireMeta");
+            auto* meta = getLastChildByName (*xml, "GrimoireMeta");
             if (meta == nullptr)
                 meta = xml->createNewChildElement ("GrimoireMeta");
             const bool cur = meta->getIntAttribute ("favorite", 0) != 0;

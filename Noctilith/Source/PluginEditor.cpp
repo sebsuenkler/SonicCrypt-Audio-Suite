@@ -4,6 +4,14 @@
 
 using LNF = NoctilithLookAndFeel;
 
+// One-shot parameter change, announced to the host as a complete gesture
+static void setParamWithGesture (juce::RangedAudioParameter* p, float normalisedValue)
+{
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (normalisedValue);
+    p->endChangeGesture();
+}
+
 //==============================================================================
 // MidiLearnSlider (Right-Click MIDI Learn + Live CC Badge on Every Knob)
 //==============================================================================
@@ -44,11 +52,14 @@ void MidiLearnSlider::mouseDown (const juce::MouseEvent& e)
         menu.addSeparator();
         menu.addItem (3, "Reset to Default");
 
+        const juce::Component::SafePointer<MidiLearnSlider> safe (this);
         auto* proc = processor;
         const auto pid = paramId;
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
-                            [this, proc, pid, learning] (int res)
+                            [this, safe, proc, pid, learning] (int res)
         {
+            if (safe == nullptr)
+                return; // editor closed while the menu was open
             if (res == 1)
             {
                 if (learning) proc->cancelMidiLearn();
@@ -63,7 +74,7 @@ void MidiLearnSlider::mouseDown (const juce::MouseEvent& e)
             else if (res == 3)
             {
                 if (auto* p = proc->apvts.getParameter (pid))
-                    p->setValueNotifyingHost (p->getDefaultValue());
+                    setParamWithGesture (p, p->getDefaultValue());
             }
         });
         return;
@@ -102,9 +113,7 @@ EldritchMiniKeyboard::EldritchMiniKeyboard (NoctilithAudioProcessor& p)
     panicBtn.onClick = [this]()
     {
         releaseCurrentMouseNote();
-        for (int n = 0; n < 128; ++n)
-            if (processor.isMidiNoteActive (n))
-                processor.pushUiMidiNote (n, false, 0.0f);
+        processor.requestPanic();
     };
 
     octDownBtn.setTooltip ("Shift mini-keyboard down one octave");
@@ -224,8 +233,8 @@ void EldritchMiniKeyboard::paint (juce::Graphics& g)
 
     // Left range label under OCT buttons
     const int baseMidi = (baseOctave + 1) * 12;
-    const auto loName = juce::MidiMessage::getMidiNoteName (baseMidi, true, true, 3);
-    const auto hiName = juce::MidiMessage::getMidiNoteName (baseMidi + 35, true, true, 3);
+    const auto loName = juce::MidiMessage::getMidiNoteName (baseMidi, true, true, 4);
+    const auto hiName = juce::MidiMessage::getMidiNoteName (baseMidi + 35, true, true, 4);
     g.setFont (juce::Font (juce::FontOptions (10.5f).withStyle ("Bold")));
     g.setColour (LNF::kBoneDim);
     g.drawText ("KEYS: " + loName + " - " + hiName + "  (CLICK / DRAG)",
@@ -416,7 +425,25 @@ void RitualOrbComponent::mouseDown (const juce::MouseEvent& e)
         showMidiLearnMenu();
         return;
     }
+    if (! gestureActive)
+    {
+        gestureActive = true;
+        for (const char* id : { "morphX", "morphY" })
+            if (auto* p = processor.apvts.getParameter (id))
+                p->beginChangeGesture();
+    }
     setFromPos (e.position);
+}
+
+void RitualOrbComponent::mouseUp (const juce::MouseEvent&)
+{
+    if (! gestureActive)
+        return;
+
+    gestureActive = false;
+    for (const char* id : { "morphX", "morphY" })
+        if (auto* p = processor.apvts.getParameter (id))
+            p->endChangeGesture();
 }
 
 void RitualOrbComponent::showMidiLearnMenu()
@@ -431,16 +458,19 @@ void RitualOrbComponent::showMidiLearnMenu()
     menu.addSeparator();
     menu.addItem (5, "Center Ritual Orb (0.5 / 0.5)");
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this] (int res)
+    const juce::Component::SafePointer<RitualOrbComponent> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this, safe] (int res)
     {
+        if (safe == nullptr)
+            return; // editor closed while the menu was open
         if (res == 1) { if (processor.isLearningParam ("morphX")) processor.cancelMidiLearn(); else processor.startMidiLearn ("morphX"); }
         else if (res == 2) { if (processor.isLearningParam ("morphY")) processor.cancelMidiLearn(); else processor.startMidiLearn ("morphY"); }
         else if (res == 3) processor.clearMidiLearnForParam ("morphX");
         else if (res == 4) processor.clearMidiLearnForParam ("morphY");
         else if (res == 5)
         {
-            if (auto* px = processor.apvts.getParameter ("morphX")) px->setValueNotifyingHost (0.5f);
-            if (auto* py = processor.apvts.getParameter ("morphY")) py->setValueNotifyingHost (0.5f);
+            if (auto* px = processor.apvts.getParameter ("morphX")) setParamWithGesture (px, 0.5f);
+            if (auto* py = processor.apvts.getParameter ("morphY")) setParamWithGesture (py, 0.5f);
         }
         repaint();
     });
@@ -605,8 +635,22 @@ void LayerDropZone::mouseDown (const juce::MouseEvent& e)
 
     const float dStart = std::abs (e.position.x - xStart);
     const float dEnd   = std::abs (e.position.x - xEnd);
+    if (dragHandle != 0)
+        mouseUp (e); // second mouse button: finish the running drag first
     dragHandle = (dStart <= dEnd) ? 1 : 2;
+    if (auto* p = processor.apvts.getParameter (pre + (dragHandle == 1 ? "smpStart" : "smpEnd")))
+        p->beginChangeGesture();
     mouseDrag (e);
+}
+
+void LayerDropZone::mouseUp (const juce::MouseEvent&)
+{
+    if (dragHandle == 0)
+        return;
+
+    if (auto* p = processor.apvts.getParameter ("L" + juce::String (layerIdx) + (dragHandle == 1 ? "_smpStart" : "_smpEnd")))
+        p->endChangeGesture();
+    dragHandle = 0;
 }
 
 void LayerDropZone::mouseDrag (const juce::MouseEvent& e)
@@ -641,9 +685,9 @@ void LayerDropZone::mouseDoubleClick (const juce::MouseEvent&)
 {
     const juce::String pre = "L" + juce::String (layerIdx) + "_";
     if (auto* p0 = processor.apvts.getParameter (pre + "smpStart"))
-        p0->setValueNotifyingHost (p0->convertTo0to1 (0.0f));
+        setParamWithGesture (p0, p0->convertTo0to1 (0.0f));
     if (auto* p1 = processor.apvts.getParameter (pre + "smpEnd"))
-        p1->setValueNotifyingHost (p1->convertTo0to1 (1.0f));
+        setParamWithGesture (p1, p1->convertTo0to1 (1.0f));
     repaint();
 }
 
@@ -677,11 +721,11 @@ void LayerDropZone::filesDropped (const juce::StringArray& files, int, int)
         else if (processor.samplePool.loadFileToLayer (layerIdx, f))
         {
             if (auto* param = processor.apvts.getParameter (pre + "engine"))
-                param->setValueNotifyingHost (param->convertTo0to1 (1.0f));
+                setParamWithGesture (param, param->convertTo0to1 (1.0f));
             if (auto* p0 = processor.apvts.getParameter (pre + "smpStart"))
-                p0->setValueNotifyingHost (p0->convertTo0to1 (0.0f));
+                setParamWithGesture (p0, p0->convertTo0to1 (0.0f));
             if (auto* p1 = processor.apvts.getParameter (pre + "smpEnd"))
-                p1->setValueNotifyingHost (p1->convertTo0to1 (1.0f));
+                setParamWithGesture (p1, p1->convertTo0to1 (1.0f));
 
             if (onSampleDropped) onSampleDropped();
             break;
@@ -784,6 +828,11 @@ void RitualSeqMatrix::paint (juce::Graphics& g)
 
 void RitualSeqMatrix::interact (juce::Point<float> pos, bool isClick, bool isRight, bool isRatchetClick)
 {
+    if (isClick)
+        dragMode = 0;
+    else if (isRight)
+        return; // a moving right-click must not paint
+
     const auto inner = getLocalBounds().toFloat().reduced (8.0f, 6.0f);
     if (! inner.contains (pos))
         return;
@@ -1150,9 +1199,12 @@ void PresetGrimoireOverlay::showUserPresetEditMenu (const Noctilith::PresetEntry
     menu.addSeparator();
     menu.addItem (1, entry.isFavorite ? "Unmark Favorite" : "Mark as Favorite");
 
+    const juce::Component::SafePointer<PresetGrimoireOverlay> safe (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&listViewport),
-                        [this, entry, cats, availTags] (int res)
+                        [this, safe, entry, cats, availTags] (int res)
     {
+        if (safe == nullptr)
+            return; // editor closed while the menu was open
         if (res == 1)
         {
             Noctilith::PresetGrimoire::toggleFavoriteOnUserFile (entry.file);
@@ -1535,9 +1587,7 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
     abToggleBtn.onClick = [this]()
     {
         processor.toggleABSlot();
-        abToggleBtn.setButtonText (processor.isSlotBActive() ? "A/B: B" : "A/B: A");
-        abCopyBtn.setButtonText   (processor.isSlotBActive() ? "B>A" : "A>B");
-        abToggleBtn.setColour (juce::TextButton::buttonColourId, processor.isSlotBActive() ? LNF::kBloodCrimson : juce::Colour (0xff241a24));
+        refreshStateButtons();
         refreshHeaderLabels();
         repaint();
     };
@@ -1554,12 +1604,14 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
 
     droneRootSlider.setSliderStyle (juce::Slider::IncDecButtons);
     droneRootSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 44, 24);
-    droneRootSlider.textFromValueFunction = [] (double val)
-    {
-        return juce::MidiMessage::getMidiNoteName (static_cast<int> (val), true, true, 3);
-    };
     addAndMakeVisible (droneRootSlider);
     droneRootAttach = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, "droneRoot", droneRootSlider);
+    // After the attachment, which installs its own text function
+    droneRootSlider.textFromValueFunction = [] (double val)
+    {
+        return juce::MidiMessage::getMidiNoteName (juce::roundToInt (val), true, true, 4);
+    };
+    droneRootSlider.updateText();
 
     setupCombo (droneIntervalCombo, "droneInterval", "DRONE CHORD",
                 { "Unison", "Fifth +7", "Tritone +6", "Min2nd +1", "Sub -12" });
@@ -1723,9 +1775,7 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
         {
             const bool next = ! processor.isLayerSoloed (l);
             processor.setLayerSoloed (l, next);
-            auto& b = layerUIs[static_cast<size_t> (l)].soloBtn;
-            b.setColour (juce::TextButton::buttonColourId, next ? LNF::kBloodGlow : juce::Colour (0xff1a1520));
-            b.setColour (juce::TextButton::textColourOffId, next ? LNF::kBoneWhite : LNF::kBoneDim);
+            refreshStateButtons();
         };
         addAndMakeVisible (ui.soloBtn);
 
@@ -1736,9 +1786,7 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
         {
             const bool next = ! processor.isLayerLocked (l);
             processor.setLayerLocked (l, next);
-            auto& b = layerUIs[static_cast<size_t> (l)].lockBtn;
-            b.setColour (juce::TextButton::buttonColourId, next ? LNF::kBloodCrimson : juce::Colour (0xff1a1520));
-            b.setColour (juce::TextButton::textColourOffId, next ? LNF::kBoneWhite : LNF::kBoneDim);
+            refreshStateButtons();
         };
         addAndMakeVisible (ui.lockBtn);
 
@@ -1778,9 +1826,12 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
                 juce::PopupMenu m;
                 m.addItem (1, "Import Different WAV as Custom Wavetable...");
                 m.addItem (2, "Clear Custom Wavetable (Use 100 Factory)");
+                const juce::Component::SafePointer<NoctilithMainContentView> safe (this);
                 m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&layerUIs[static_cast<size_t> (l)].importWtBtn),
-                                 [this, l] (int res)
+                                 [this, safe, l] (int res)
                 {
+                    if (safe == nullptr)
+                        return; // editor closed while the menu was open
                     if (res == 1)
                         pickCustomWavetableForLayer (l);
                     else if (res == 2)
@@ -1809,7 +1860,7 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
             else if (processor.samplePool.loadRandomSampleToLayer (l))
             {
                 if (auto* param = processor.apvts.getParameter ("L" + juce::String (l) + "_engine"))
-                    param->setValueNotifyingHost (param->convertTo0to1 (1.0f));
+                    setParamWithGesture (param, param->convertTo0to1 (1.0f));
                 layerUIs[static_cast<size_t> (l)].dropZone->repaint();
             }
         };
@@ -1826,7 +1877,7 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
                 else if (processor.samplePool.stepSampleInLayer (l, delta))
                 {
                     if (auto* param = processor.apvts.getParameter ("L" + juce::String (l) + "_engine"))
-                        param->setValueNotifyingHost (param->convertTo0to1 (1.0f));
+                        setParamWithGesture (param, param->convertTo0to1 (1.0f));
                     layerUIs[static_cast<size_t> (l)].dropZone->repaint();
                 }
             };
@@ -2004,7 +2055,7 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
     addChildComponent (*helpOverlay);
 
     refreshHeaderLabels();
-    updateCustomWtButtons();
+    refreshStateButtons();
     selectTab (0);
     setBounds (0, 0, kBaseWidth, kBaseHeight);
 }
@@ -2117,11 +2168,11 @@ void NoctilithMainContentView::pickSampleForLayer (int layerIdx)
         {
             const juce::String pre = "L" + juce::String (layerIdx) + "_";
             if (auto* param = processor.apvts.getParameter (pre + "engine"))
-                param->setValueNotifyingHost (param->convertTo0to1 (1.0f));
+                setParamWithGesture (param, param->convertTo0to1 (1.0f));
             if (auto* p0 = processor.apvts.getParameter (pre + "smpStart"))
-                p0->setValueNotifyingHost (p0->convertTo0to1 (0.0f));
+                setParamWithGesture (p0, p0->convertTo0to1 (0.0f));
             if (auto* p1 = processor.apvts.getParameter (pre + "smpEnd"))
-                p1->setValueNotifyingHost (p1->convertTo0to1 (1.0f));
+                setParamWithGesture (p1, p1->convertTo0to1 (1.0f));
             layerUIs[static_cast<size_t> (layerIdx)].dropZone->repaint();
         }
     });
@@ -2143,7 +2194,7 @@ void NoctilithMainContentView::pickCustomWavetableForLayer (int layerIdx)
         if (f.existsAsFile() && processor.getWavetableBank().loadCustomWavetableForLayer (layerIdx, f))
         {
             if (auto* param = processor.apvts.getParameter ("L" + juce::String (layerIdx) + "_engine"))
-                param->setValueNotifyingHost (param->convertTo0to1 (0.0f));
+                setParamWithGesture (param, param->convertTo0to1 (0.0f));
             updateCustomWtButtons();
             layerUIs[static_cast<size_t> (layerIdx)].dropZone->repaint();
         }
@@ -2160,6 +2211,27 @@ void NoctilithMainContentView::updateCustomWtButtons()
         btn.setColour (juce::TextButton::buttonColourId, hasCust ? LNF::kBloodCrimson : juce::Colour (0xff1e1624));
         btn.setColour (juce::TextButton::textColourOffId, LNF::kBoneWhite);
     }
+}
+
+// Buttons without a parameter attachment follow the processor (editor reopened, undo, A/B, state loaded by the host)
+void NoctilithMainContentView::refreshStateButtons()
+{
+    const bool slotB = processor.isSlotBActive();
+    abToggleBtn.setButtonText (slotB ? "A/B: B" : "A/B: A");
+    abCopyBtn.setButtonText   (slotB ? "B>A" : "A>B");
+    abToggleBtn.setColour (juce::TextButton::buttonColourId, slotB ? LNF::kBloodCrimson : juce::Colour (0xff241a24));
+
+    for (int l = 0; l < Noctilith::kNumLayers; ++l)
+    {
+        auto& ui = layerUIs[static_cast<size_t> (l)];
+        const bool solo = processor.isLayerSoloed (l);
+        const bool lock = processor.isLayerLocked (l);
+        ui.soloBtn.setColour (juce::TextButton::buttonColourId, solo ? LNF::kBloodGlow : juce::Colour (0xff1a1520));
+        ui.soloBtn.setColour (juce::TextButton::textColourOffId, solo ? LNF::kBoneWhite : LNF::kBoneDim);
+        ui.lockBtn.setColour (juce::TextButton::buttonColourId, lock ? LNF::kBloodCrimson : juce::Colour (0xff1a1520));
+        ui.lockBtn.setColour (juce::TextButton::textColourOffId, lock ? LNF::kBoneWhite : LNF::kBoneDim);
+    }
+    updateCustomWtButtons();
 }
 
 void NoctilithMainContentView::selectTab (int tabIdx)
@@ -2261,6 +2333,10 @@ void NoctilithMainContentView::tickUI()
             quickSaveBtn.setColour (juce::TextButton::buttonColourId, LNF::kDarkCrimson);
         }
     }
+
+    refreshStateButtons();
+    processor.samplePool.releaseRetiredAssets();
+    processor.getWavetableBank().releaseRetiredAssets();
 
     const bool mlActive = processor.isMidiLearnActive();
     if (mlActive)

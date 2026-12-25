@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <memory>
@@ -8,6 +9,46 @@
 
 namespace Noctilith
 {
+
+// Older versions could store several copies of a state child: the last one is the most recent
+inline juce::XmlElement* getLastChildByName (const juce::XmlElement& parent, juce::StringRef name)
+{
+    auto* child = parent.getChildByName (name);
+    for (auto* next = child; next != nullptr; next = next->getNextElementWithTagName (name))
+        child = next;
+    return child;
+}
+
+// Keeps replaced assets alive until the audio thread has let go of them, so it never frees memory
+template <typename Asset>
+class RetiredAssets
+{
+public:
+    void retire (std::shared_ptr<const Asset> asset)
+    {
+        const juce::ScopedLock sl (lock);
+        if (asset != nullptr)
+            assets.push_back (std::move (asset));
+        removeUnused();
+    }
+
+    void releaseUnused()
+    {
+        const juce::ScopedLock sl (lock);
+        removeUnused();
+    }
+
+private:
+    void removeUnused()
+    {
+        assets.erase (std::remove_if (assets.begin(), assets.end(),
+                                      [] (const auto& a) { return a.use_count() == 1; }),
+                      assets.end());
+    }
+
+    juce::CriticalSection lock;
+    std::vector<std::shared_ptr<const Asset>> assets;
+};
 
 static constexpr int kNumWavetables = 100;
 static constexpr int kNumFrames     = 8;
@@ -217,9 +258,35 @@ public:
             ? juce::jlimit (64, 2048, maxSamples / kNumFrames)
             : juce::jlimit (kTableSize, 2048, maxSamples / (kNumFrames + 1));
 
+        // Real wavetable files: one single cycle, or a row of 2048-sample cycles. Take whole cycles only!
+        constexpr int kCycleLen = 2048;
+        const bool isSingleCycle = reader->lengthInSamples <= kCycleLen;
+        const bool isCycleTable  = isSingleCycle || (reader->lengthInSamples % kCycleLen == 0
+                                                     && reader->lengthInSamples <= kCycleLen * 256);
+        const int cycleLen  = isSingleCycle ? maxSamples : kCycleLen;
+        const int numCycles = juce::jmax (1, maxSamples / cycleLen);
+
         for (int f = 0; f < kNumFrames; ++f)
         {
             const double frac = (kNumFrames > 1) ? static_cast<double> (f) / static_cast<double> (kNumFrames - 1) : 0.0;
+
+            if (isCycleTable)
+            {
+                auto& cycleFrame = asset->frames[static_cast<size_t> (f)];
+                const int cycleStart = juce::roundToInt (frac * static_cast<double> (numCycles - 1)) * cycleLen;
+                for (int i = 0; i < kTableSize; ++i)
+                {
+                    const double cyclePos = static_cast<double> (i) * static_cast<double> (cycleLen) / static_cast<double> (kTableSize);
+                    const int c0 = static_cast<int> (cyclePos);
+                    const int c1 = (c0 + 1) % cycleLen;
+                    const float cf = static_cast<float> (cyclePos - static_cast<double> (c0));
+                    const float a = mono[static_cast<size_t> (cycleStart + c0)];
+                    cycleFrame[static_cast<size_t> (i)] = a + cf * (mono[static_cast<size_t> (cycleStart + c1)] - a);
+                }
+                normalizeFrame (cycleFrame);
+                continue;
+            }
+
             const int maxStart = juce::jmax (0, maxSamples - sliceLen - 1);
             const int startIdx = static_cast<int> (frac * static_cast<double> (maxStart));
 
@@ -245,17 +312,17 @@ public:
             normalizeFrame (fr);
         }
 
-        const juce::SpinLock::ScopedLockType sl (customLock);
-        customTables[static_cast<size_t> (layerIdx)] = std::move (asset);
+        setCustomTable (layerIdx, std::move (asset));
         return true;
     }
 
     void clearCustomWavetableForLayer (int layerIdx)
     {
         if (layerIdx < 0 || layerIdx >= 4) return;
-        const juce::SpinLock::ScopedLockType sl (customLock);
-        customTables[static_cast<size_t> (layerIdx)].reset();
+        setCustomTable (layerIdx, nullptr);
     }
+
+    void releaseRetiredAssets() { retiredTables.releaseUnused(); }
 
     std::shared_ptr<const CustomWavetableAsset> getCustomWavetableForLayer (int layerIdx) const
     {
@@ -292,7 +359,7 @@ public:
         for (int l = 0; l < 4; ++l)
             clearCustomWavetableForLayer (l);
 
-        if (const auto* wtXml = parent.getChildByName ("CustomWavetables"))
+        if (const auto* wtXml = getLastChildByName (parent, "CustomWavetables"))
         {
             std::array<bool, 4> loadedFromDisk {};
             for (int l = 0; l < 4; ++l)
@@ -315,8 +382,7 @@ public:
                         std::memcpy (&asset->frames, raw.getData(), sizeof (Table));
                         asset->displayName = emb->getStringAttribute ("name", "Custom WT");
                         asset->sourceFile  = juce::File (emb->getStringAttribute ("path"));
-                        const juce::SpinLock::ScopedLockType sl (customLock);
-                        customTables[static_cast<size_t> (l)] = std::move (asset);
+                        setCustomTable (l, std::move (asset));
                     }
                 }
             }
@@ -330,6 +396,16 @@ private:
     juce::AudioFormatManager formatManager;
     mutable juce::SpinLock customLock;
     std::array<std::shared_ptr<const CustomWavetableAsset>, 4> customTables {};
+    RetiredAssets<CustomWavetableAsset> retiredTables;
+
+    void setCustomTable (int layerIdx, std::shared_ptr<const CustomWavetableAsset> asset)
+    {
+        {
+            const juce::SpinLock::ScopedLockType sl (customLock);
+            customTables[static_cast<size_t> (layerIdx)].swap (asset);
+        }
+        retiredTables.retire (std::move (asset));
+    }
 
     static float sampleTable (const Table& tbl, float morph01, double phase01) noexcept
     {

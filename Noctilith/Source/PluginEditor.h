@@ -251,9 +251,11 @@ public:
         if (! e.mods.isPopupMenu() && ! e.mods.isRightButtonDown())
             setFromPos (e.position);
     }
+    void mouseUp (const juce::MouseEvent& e) override;
 
 private:
     void setFromPos (juce::Point<float> pos);
+    bool gestureActive = false;
     void showMidiLearnMenu();
     NoctilithAudioProcessor& processor;
 };
@@ -271,7 +273,7 @@ public:
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
-    void mouseUp (const juce::MouseEvent& e) override { juce::ignoreUnused (e); dragHandle = 0; }
+    void mouseUp (const juce::MouseEvent& e) override;
     void mouseDoubleClick (const juce::MouseEvent& e) override;
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { isHovering = true; repaint(); }
@@ -417,6 +419,7 @@ private:
     void pickSampleForLayer (int layerIdx);
     void pickCustomWavetableForLayer (int layerIdx);
     void updateCustomWtButtons();
+    void refreshStateButtons();
 
     struct LabeledKnob
     {

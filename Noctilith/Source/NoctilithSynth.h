@@ -170,7 +170,7 @@ public:
 
     void readFromXml (const juce::XmlElement& parent)
     {
-        if (const auto* seqXml = parent.getChildByName ("RitualSeq"))
+        if (const auto* seqXml = getLastChildByName (parent, "RitualSeq"))
         {
             for (const auto* st : seqXml->getChildWithTagNameIterator ("Step"))
             {
@@ -229,7 +229,11 @@ public:
             if (std::abs (env - sustain) < 1e-4f) { env = sustain; state = Sustain; }
             return env;
         }
-        if (state == Sustain) return sustain;
+        if (state == Sustain)
+        {
+            env += (sustain - env) * 0.002f; // follow the knob, so release starts from the audible level
+            return env;
+        }
         env *= relCoeff;
         if (env < 1.5e-4f) { env = 0.0f; state = Idle; }
         return env;
@@ -571,7 +575,7 @@ private:
 
             samplePos[ul] += signedSpeed;
         }
-        else // Granular Cloud Playback (4 overlapping Hann micro-grains inside the trimmed WAV region!)
+        else // Granular Cloud Playback (3-4 overlapping Hann micro-grains inside the trimmed WAV region!)
         {
             const double grainLife = juce::jlimit (800.0, sampleRate * 0.45,
                                                    sampleRate * (0.065 + 0.22 * static_cast<double> (effMorph)));
@@ -605,7 +609,6 @@ private:
             }
 
             float gSumL = 0.0f, gSumR = 0.0f;
-            int count = 0;
             for (auto& g : layerGrains[ul])
             {
                 if (! g.active) continue;
@@ -621,9 +624,9 @@ private:
                 gSumR += gr * win * g.panR;
                 g.pos += g.speed;
                 g.age += 1.0;
-                ++count;
             }
-            const float norm = (count > 0) ? (0.95f / std::sqrt (static_cast<float> (count))) : 1.0f;
+            // Constant gain for the average overlap (1 / 0.30 grains), a grain count would step at every grain edge
+            constexpr float norm = 0.52f;
             sL = gSumL * norm;
             sR = gSumR * norm;
         }
@@ -652,7 +655,7 @@ private:
     std::array<double, kNumLayers> samplePos {};
     std::array<bool,   kNumLayers> sampleDone {};
     std::array<double, kNumLayers> granSpawn {};
-    std::array<std::array<SampleGrain, 4>, kNumLayers> layerGrains {};
+    std::array<std::array<SampleGrain, 6>, kNumLayers> layerGrains {};
     std::array<HorrorNoiseGenerator, kNumLayers> noiseGens;
 };
 

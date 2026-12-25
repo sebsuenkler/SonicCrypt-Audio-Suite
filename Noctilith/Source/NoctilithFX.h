@@ -91,11 +91,11 @@ struct NoctHilbert
         for (int i = 0; i < 4; ++i)
         {
             const float cA = kA[i] * kA[i];
-            const float yA = cA * (sA - ay2[i]) + ax2[i];
+            const float yA = cA * (sA + ay2[i]) - ax2[i];
             ax2[i] = ax1[i]; ax1[i] = sA; ay2[i] = ay1[i]; ay1[i] = yA; sA = yA;
 
             const float cB = kB[i] * kB[i];
-            const float yB = cB * (sB - by2[i]) + bx2[i];
+            const float yB = cB * (sB + by2[i]) - bx2[i];
             bx2[i] = bx1[i]; bx1[i] = sB; by2[i] = by1[i]; by1[i] = yB; sB = yB;
         }
         outI = prevA;
@@ -172,6 +172,7 @@ public:
 
         reverb.prepare (spec);
         reverb.reset();
+        reverbSendBuf.setSize (2, static_cast<int> (spec.maximumBlockSize));
 
         // Resonator comb buffers (up to 60 ms each)
         resBufSize = juce::jmax (256, static_cast<int> (sampleRate * 0.065));
@@ -206,6 +207,10 @@ public:
         dissPhaseL = dissPhaseR = 0.0;
         tapeLfo1 = tapeLfo2 = 0.0;
         tapeDropEnv = 1.0f;
+        tapeDropTarget = 1.0f;
+        tapeDropHold = 0;
+        tapeDropWait = 1.0;
+        driveDcX1L = driveDcY1L = driveDcX1R = driveDcY1R = 0.0f;
         rotPhase = 0.0;
         hilbertL.reset();
         hilbertR.reset();
@@ -234,6 +239,7 @@ public:
         preEqL.reset(); preEqR.reset();
         hb1L.reset(); hb2L.reset(); hb1R.reset(); hb2R.reset();
         distFbL = distFbR = 0.0f;
+        driveDcX1L = driveDcY1L = driveDcX1R = driveDcY1R = 0.0f;
         limiterEnv = 0.0f;
     }
 
@@ -266,6 +272,8 @@ public:
         const float subGain = juce::Decibels::decibelsToGain (p.subBoostDb) - 1.0f;
         const float subAlpha = std::exp (-2.0f * juce::MathConstants<float>::pi * 75.0f / static_cast<float> (sampleRate));
         const float outGain = juce::Decibels::decibelsToGain (p.masterGainDb);
+        const float dropFade = 1.0f - std::exp (-1.0f / static_cast<float> (sampleRate * 0.006)); // 6 ms dropout fades
+        const float driveDcR = 1.0f - juce::MathConstants<float>::twoPi * 10.0f / static_cast<float> (sampleRate); // 10 Hz
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -372,9 +380,9 @@ public:
                 hilbertR.process (sR, iR, qR);
 
                 const float dL = iL * static_cast<float> (std::cos (dissPhaseL * juce::MathConstants<double>::twoPi))
-                               - qL * static_cast<float> (std::sin (dissPhaseL * juce::MathConstants<double>::twoPi));
+                               + qL * static_cast<float> (std::sin (dissPhaseL * juce::MathConstants<double>::twoPi));
                 const float dR = iR * static_cast<float> (std::cos (dissPhaseR * juce::MathConstants<double>::twoPi))
-                               - qR * static_cast<float> (std::sin (dissPhaseR * juce::MathConstants<double>::twoPi));
+                               + qR * static_cast<float> (std::sin (dissPhaseR * juce::MathConstants<double>::twoPi));
 
                 const float dm = juce::jlimit (0.0f, 1.0f, p.dissonanceMix);
                 sL = sL * (1.0f - dm) + dL * dm;
@@ -411,8 +419,23 @@ public:
                 // Random tape dropouts
                 if (p.tapeDropout > 0.01f)
                 {
-                    const float targetDrop = (nextRand01() < p.tapeDropout * 0.00045f) ? 0.15f : 1.0f;
-                    tapeDropEnv = tapeDropEnv * 0.996f + targetDrop * 0.004f;
+                    if (tapeDropHold > 0)
+                    {
+                        if (--tapeDropHold == 0)
+                            tapeDropTarget = 1.0f;
+                    }
+                    else
+                    {
+                        // On average one dropout every 0.5 s at 100 %, 2.5 s at 20 %
+                        tapeDropWait -= static_cast<double> (p.tapeDropout) / (0.5 * sampleRate);
+                        if (tapeDropWait <= 0.0)
+                        {
+                            tapeDropWait   = 0.3 + 1.4 * static_cast<double> (nextRand01());
+                            tapeDropHold   = juce::jmax (1, static_cast<int> (sampleRate * (0.025 + 0.095 * static_cast<double> (nextRand01()))));
+                            tapeDropTarget = 0.15f + 0.45f * nextRand01();
+                        }
+                    }
+                    tapeDropEnv += (tapeDropTarget - tapeDropEnv) * dropFade;
                     sL *= tapeDropEnv;
                     sR *= tapeDropEnv;
                 }
@@ -445,8 +468,17 @@ public:
                     osL[s] = distFbL;
                     osR[s] = distFbR;
                 }
-                const float dL = hb2L.process2 (hb1L.process2 (osL[0], osL[1]), hb1L.process2 (osL[2], osL[3]));
-                const float dR = hb2R.process2 (hb1R.process2 (osR[0], osR[1]), hb1R.process2 (osR[2], osR[3]));
+                float dL = hb2L.process2 (hb1L.process2 (osL[0], osL[1]), hb1L.process2 (osL[2], osL[3]));
+                float dR = hb2R.process2 (hb1R.process2 (osR[0], osR[1]), hb1R.process2 (osR[2], osR[3]));
+                if (p.driveMode == 3) // Fuzz Scream rectifies: remove the DC it creates
+                {
+                    driveDcY1L = dL - driveDcX1L + driveDcR * driveDcY1L;
+                    driveDcX1L = dL;
+                    dL = driveDcY1L;
+                    driveDcY1R = dR - driveDcX1R + driveDcR * driveDcY1R;
+                    driveDcX1R = dR;
+                    dR = driveDcY1R;
+                }
                 const float dMix = p.driveOn ? juce::jlimit (0.0f, 1.0f, p.driveMix) : juce::jlimit (0.0f, 0.65f, (corrupt - 0.75f) * 2.2f);
                 sL = sL * (1.0f - dMix) + dL * dMix;
                 sR = sR * (1.0f - dMix) + dR * dMix;
@@ -613,6 +645,9 @@ private:
     int tapeWritePos = 0;
     double tapeLfo1 = 0.0, tapeLfo2 = 0.0;
     float tapeDropEnv = 1.0f;
+    float tapeDropTarget = 1.0f;
+    int tapeDropHold = 0;
+    double tapeDropWait = 1.0;
 
     int shimBufSize = 0;
     std::vector<float> shimBufL, shimBufR;
@@ -631,6 +666,7 @@ private:
     float subShelfL = 0.0f, subShelfR = 0.0f;
     float limiterEnv = 0.0f;
     float distFbL = 0.0f, distFbR = 0.0f;
+    float driveDcX1L = 0.0f, driveDcY1L = 0.0f, driveDcX1R = 0.0f, driveDcY1R = 0.0f;
     PeakBiquad preEqL, preEqR;
     HalfbandDown2 hb1L, hb2L, hb1R, hb2R;
     uint32_t rng = 12345u;

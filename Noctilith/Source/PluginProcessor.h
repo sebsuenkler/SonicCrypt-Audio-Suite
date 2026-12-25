@@ -96,6 +96,7 @@ public:
 
     // --- Lock-Free On-Screen Mini-Keyboard MIDI Input & Live Note Activity ---
     void pushUiMidiNote (int midiNote, bool isNoteOn, float velocity = 0.85f) noexcept;
+    void requestPanic() noexcept { panicRequested.store (true, std::memory_order_release); }
     bool isMidiNoteActive (int midiNote) const noexcept
     {
         if (midiNote < 0 || midiNote >= 128) return false;
@@ -181,6 +182,7 @@ private:
                          float microDetuneCents = 0.0f);
     void triggerNoteOff (int midiNote, bool isDrone);
     void setParamPlain  (const juce::String& paramId, float plainVal);
+    void restoreSnapshot (const juce::MemoryBlock& snap);
 
     Noctilith::DarkWavetableBank wavetableBank;
     Noctilith::NoctilithFXChain  fxChain;
@@ -189,6 +191,17 @@ private:
     std::array<Noctilith::NoctilithVoice, kMaxVoices> voices;
 
     double currentSampleRate = 44100.0;
+
+    // Parameter pointers with composed IDs, looked up once so processBlock builds no strings
+    struct LayerParamPtrs
+    {
+        std::atomic<float> *on = nullptr, *engine = nullptr, *wt = nullptr, *noise = nullptr, *smpMode = nullptr,
+                           *level = nullptr, *morph = nullptr, *semi = nullptr, *detune = nullptr, *pan = nullptr,
+                           *rev = nullptr, *key = nullptr, *smpStart = nullptr, *smpEnd = nullptr;
+    };
+    struct ModParamPtrs { std::atomic<float> *src = nullptr, *dst = nullptr, *amt = nullptr; };
+    std::array<LayerParamPtrs, Noctilith::kNumLayers> layerParams;
+    std::array<ModParamPtrs, 6> modParams;
 
     // Drone state
     bool prevDroneOn = false;
@@ -199,6 +212,7 @@ private:
     double lfo1Phase = 0.0;
     double lfo2Phase = 0.0;
     double orbitPhase = 0.0;
+    double orbitPhaseY = 0.0;
     float  chaosValue = 0.0f;
     float  chaosTarget = 0.0f;
     int    chaosCounter = 0;
@@ -206,7 +220,9 @@ private:
 
     // Ritual Sequencer / Arpeggiator clock & Chord tracking
     double seqPpqAccum = 0.0;
-    int    lastSeqSubTrigger = -1;
+    juce::int64 lastSeqSubTrigger = -1;
+    bool   prevSeqOn = false;
+    std::atomic<bool> panicRequested { false };
     std::vector<int> activeSeqNotes;
     std::vector<int> heldMidiNotes;
     int    arpChordIndex = 0;
