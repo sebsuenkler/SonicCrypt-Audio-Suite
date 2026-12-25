@@ -319,7 +319,6 @@ OverpressureAudioProcessorEditor::OverpressureAudioProcessorEditor (Overpressure
     setLookAndFeel (&lnf);
     setResizable (true, true);
     setResizeLimits (980, 620, 1800, 1100);
-    setSize (1180, 720);
 
     // Header buttons
     prevPresetBtn.onClick = [this]() { processor.stepPreset (-1); presetBtn.setButtonText (processor.getCurrentPresetName()); };
@@ -480,6 +479,7 @@ OverpressureAudioProcessorEditor::OverpressureAudioProcessorEditor (Overpressure
     limCeil = makeKnob ("lim_ceil",   "CEILING",  OverpressureLookAndFeel::kCyberCyan,   " dB");
 
     updateRackVisibility();
+    setSize (1180, 720);
     startTimerHz (30);
 }
 
@@ -541,11 +541,11 @@ void OverpressureAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawRoundedRectangle (hdr, 6.0f, 1.2f);
 
     // Official SonicCrypt Vector Logo!
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (16.0f, 12.0f, 148.0f, 22.0f), OverpressureLookAndFeel::kCrimsonGlow);
+    SonicCrypt::drawLogo (g, juce::Rectangle<float> (14.0f, 11.0f, 174.0f, 22.0f), OverpressureLookAndFeel::kCrimsonGlow);
 
-    g.setFont (juce::Font (juce::FontOptions (19.0f, juce::Font::bold)));
+    g.setFont (juce::Font (juce::FontOptions (18.5f, juce::Font::bold)));
     g.setColour (OverpressureLookAndFeel::kCyberWhite);
-    g.drawText ("OVERPRESSURE", 16, 36, 175, 22, juce::Justification::centredLeft);
+    g.drawText ("OVERPRESSURE", 14, 36, 178, 22, juce::Justification::centredLeft);
 
     // Auto-Gain live dB indicator right below AUTO GAIN button
     const float agDb = processor.getAutoGainDb();
@@ -606,8 +606,8 @@ void OverpressureAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawRoundedRectangle (rackBox, 6.0f, 1.2f);
 
     // Live GR Readouts in Rack Footer (Right corner)
-    const float cGr = processor.getCompGrDb();
-    const float lGr = processor.getLimGrDb();
+    const float cGr = std::abs (processor.getCompGrDb());
+    const float lGr = std::abs (processor.getLimGrDb());
     g.setFont (juce::Font (juce::FontOptions (11.5f, juce::Font::bold)));
     g.setColour (OverpressureLookAndFeel::kCyberAmber);
     g.drawText ("COMP GR: -" + juce::String (cGr, 1) + " dB", getWidth() - 255, getHeight() - 32, 118, 18, juce::Justification::centredRight);
@@ -617,11 +617,14 @@ void OverpressureAudioProcessorEditor::paint (juce::Graphics& g)
 
 void OverpressureAudioProcessorEditor::resized()
 {
+    if (! inKnob.label || ! limCeil.label)
+        return;
+
     const int W = getWidth();
     const int H = getHeight();
 
     // Header layout
-    int hx = 192;
+    int hx = 196;
     prevPresetBtn.setBounds (hx, 16, 26, 28); hx += 30;
     presetBtn.setBounds     (hx, 16, 188, 28); hx += 192;
     nextPresetBtn.setBounds (hx, 16, 26, 28); hx += 36;

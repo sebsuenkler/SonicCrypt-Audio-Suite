@@ -12,6 +12,10 @@ public:
                            juce::Slider&) override;
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&,
                                bool isHighlighted, bool isDown) override;
+    juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override
+    {
+        return juce::Font (juce::FontOptions (juce::jlimit (10.5f, 12.5f, static_cast<float> (buttonHeight) * 0.48f), juce::Font::bold));
+    }
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&,
                            bool isHighlighted, bool isDown) override;
     void drawComboBox (juce::Graphics&, int width, int height, bool isButtonDown,

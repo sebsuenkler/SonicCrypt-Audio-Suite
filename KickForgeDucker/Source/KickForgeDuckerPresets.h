@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <vector>
 #include <map>
@@ -17,7 +17,7 @@ struct KickForgeDuckerPreset
 inline std::vector<KickForgeDuckerPreset> getKickForgeDuckerFactoryPresets()
 {
     return {
-        { "Surgical Sweep Carve", "Surgical", "Pure frequency-tracking notch following KickForge's live pitch sweep â€” zero pumping!",
+        { "Surgical Sweep Carve", "Surgical", "Pure frequency-tracking notch following KickForge's live pitch sweep - zero pumping!",
           { { "sourceMode", 0.0f }, { "amount", 1.0f }, { "coreDepthDb", 22.0f }, { "coreQ", 2.1f },
             { "subDepthDb", 18.0f }, { "subQ", 1.6f }, { "clickDepthDb", 10.0f }, { "clickQ", 2.2f },
             { "broadbandBlend", 0.0f }, { "attackMs", 1.2f }, { "releaseMs", 65.0f }, { "sensitivity", 1.15f } } },
@@ -32,7 +32,7 @@ inline std::vector<KickForgeDuckerPreset> getKickForgeDuckerFactoryPresets()
             { "subDepthDb", 24.0f }, { "subQ", 1.8f }, { "clickDepthDb", 8.0f }, { "clickQ", 2.4f },
             { "broadbandBlend", 0.0f }, { "attackMs", 0.5f }, { "releaseMs", 38.0f }, { "sensitivity", 1.3f } } },
 
-        { "Sub-Only Phase Guard", "Surgical", "Carves ONLY the fundamental sub frequency â€” leaves bass mids and highs 100% untouched",
+        { "Sub-Only Phase Guard", "Surgical", "Carves ONLY the fundamental sub frequency - leaves bass mids and highs 100% untouched",
           { { "sourceMode", 0.0f }, { "amount", 1.0f }, { "coreDepthDb", 8.0f }, { "coreQ", 2.4f },
             { "subDepthDb", 28.0f }, { "subQ", 1.7f }, { "clickDepthDb", 0.0f }, { "clickQ", 2.0f },
             { "broadbandBlend", 0.0f }, { "attackMs", 1.5f }, { "releaseMs", 75.0f }, { "sensitivity", 1.1f } } },

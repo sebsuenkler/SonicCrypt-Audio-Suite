@@ -686,19 +686,19 @@ void KickForgeAudioProcessorEditor::resized()
 
     // 1. Header (50px)
     auto header = area.removeFromTop (48);
-    header.removeFromLeft (285); // Logo + Title
+    header.removeFromLeft (296); // Logo + Title
     prevPresetBtn.setBounds (header.removeFromLeft (26).reduced (1, 10));
-    presetBtn.setBounds     (header.removeFromLeft (188).reduced (2, 10));
+    presetBtn.setBounds     (header.removeFromLeft (180).reduced (2, 10));
     nextPresetBtn.setBounds (header.removeFromLeft (26).reduced (1, 10));
-    header.removeFromLeft (8);
+    header.removeFromLeft (6);
     slotABtn.setBounds  (header.removeFromLeft (26).reduced (1, 10));
     slotBBtn.setBounds  (header.removeFromLeft (26).reduced (1, 10));
-    copyABBtn.setBounds (header.removeFromLeft (38).reduced (1, 10));
-    header.removeFromLeft (10);
-    triggerBtn.setBounds (header.removeFromLeft (138).reduced (2, 8));
+    copyABBtn.setBounds (header.removeFromLeft (44).reduced (1, 10));
+    header.removeFromLeft (8);
+    triggerBtn.setBounds (header.removeFromLeft (134).reduced (2, 8));
     header.removeFromLeft (4);
-    randomBtn.setBounds  (header.removeFromLeft (80).reduced (2, 10));
-    linkChBox.setBounds  (header.removeFromRight (142).reduced (2, 10));
+    randomBtn.setBounds  (header.removeFromLeft (78).reduced (2, 10));
+    linkChBox.setBounds  (header.removeFromRight (140).reduced (2, 10));
 
     area.removeFromTop (8);
 
@@ -859,13 +859,13 @@ void KickForgeAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawHorizontalLine (58, 0.0f, static_cast<float> (getWidth()));
 
     // Official SonicCrypt Vector Logo + Plugin Title
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (12.0f, 8.0f, 150.0f, 22.0f), kCrimsonGlow);
+    SonicCrypt::drawLogo (g, juce::Rectangle<float> (12.0f, 8.0f, 168.0f, 22.0f), kCrimsonGlow);
     g.setFont (juce::FontOptions (15.5f, juce::Font::bold));
     g.setColour (kTextBright);
-    g.drawText ("KICKFORGE", 168, 8, 125, 22, juce::Justification::centredLeft);
-    g.setFont (juce::FontOptions (9.2f, juce::Font::plain));
+    g.drawText ("KICKFORGE", 184, 8, 118, 22, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (9.4f, juce::Font::plain));
     g.setColour (kTextDim);
-    g.drawText ("MODULAR KICK SYNTH  •  4x OS  •  FREQ-LINK TX", 14, 33, 276, 14, juce::Justification::centredLeft);
+    g.drawText ("MODULAR KICK SYNTH  |  4x OS  |  FREQ-LINK TX", 14, 33, 286, 14, juce::Justification::centredLeft);
 
     // Draw panel helper
     auto drawCard = [&] (const juce::Rectangle<int>& box, const juce::String& title, juce::Colour accent)

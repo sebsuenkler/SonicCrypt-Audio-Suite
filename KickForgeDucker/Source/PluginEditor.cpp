@@ -319,22 +319,26 @@ void DuckerSpectrumDisplay::paint (juce::Graphics& g)
     g.setColour (kCrimsonGlow);
     g.strokePath (eqPath, juce::PathStrokeType (2.0f));
 
-    // 3. Live Tracked Kick Frequency Vertical Markers (Sub, Core Sweep, Click)
-    auto drawMarker = [&] (float hz, const juce::String& tag, juce::Colour col, float cutDb)
+    // 3. Live Tracked Kick Frequency Vertical Markers (Sub, Core Sweep, Click - staggered so labels never overlap!)
+    auto drawMarker = [&] (float hz, const juce::String& tag, juce::Colour col, float cutDb, int rowOffset)
     {
         const float x = freqToX (hz, plot);
         g.setColour (col.withAlpha (0.75f));
         g.drawVerticalLine (static_cast<int> (x), plot.getY(), plot.getBottom());
         g.fillEllipse (x - 3.5f, zeroDbY - 3.5f, 7.0f, 7.0f);
         g.setFont (juce::FontOptions (9.2f, juce::Font::bold));
+        const int lblX = static_cast<int> (juce::jlimit (plot.getX() + 36.0f, plot.getRight() - 122.0f, x - 56.0f));
+        const int lblY = static_cast<int> (plot.getY() - 2) + rowOffset * 13;
+        g.setColour (juce::Colour (0xc80a0709));
+        g.fillRoundedRectangle (static_cast<float> (lblX), static_cast<float> (lblY), 118.0f, 12.0f, 2.5f);
+        g.setColour (col);
         g.drawText (tag + " " + juce::String (hz, 0) + "Hz (" + juce::String (cutDb, 1) + "dB)",
-                    static_cast<int> (juce::jlimit (plot.getX(), plot.getRight() - 120.0f, x - 55.0f)),
-                    static_cast<int> (plot.getY() - 2), 115, 13, juce::Justification::centred);
+                    lblX, lblY, 118, 12, juce::Justification::centred);
     };
 
-    drawMarker (snap.tel.subFreqHz,   "SUB",   kAmber,       snap.tel.subCutDb);
-    drawMarker (snap.tel.coreFreqHz,  "SWEEP", kCrimsonGlow, snap.tel.coreCutDb);
-    drawMarker (snap.tel.clickFreqHz, "CLICK", kCyan,        snap.tel.clickCutDb);
+    drawMarker (snap.tel.coreFreqHz,  "SWEEP", kCrimsonGlow, snap.tel.coreCutDb,  0);
+    drawMarker (snap.tel.subFreqHz,   "SUB",   kAmber,       snap.tel.subCutDb,   1);
+    drawMarker (snap.tel.clickFreqHz, "CLICK", kCyan,        snap.tel.clickCutDb, 0);
 
     // Top Status Bar inside Spectrum
     g.setFont (juce::FontOptions (10.5f, juce::Font::bold));
@@ -347,7 +351,7 @@ void DuckerSpectrumDisplay::paint (juce::Graphics& g)
     }
     else if (snap.tel.linkActive)
     {
-        status    = "KICKFORGE LINKED  ●  CH " + juce::String (snap.linkChannel + 1) + " LIVE TELEMETRY";
+        status    = "KICKFORGE LINKED  [LIVE]  CH " + juce::String (snap.linkChannel + 1) + " TELEMETRY";
         statusCol = kGreen;
     }
     else
@@ -510,7 +514,7 @@ KickForgeDuckerAudioProcessorEditor::KickForgeDuckerAudioProcessorEditor (KickFo
     : AudioProcessorEditor (&p), processor (p), spectrumDisplay (p)
 {
     setLookAndFeel (&lnf);
-    setSize (1100, 620);
+    setSize (1140, 620);
 
     prevPresetBtn.onClick = [this]
     {
@@ -617,14 +621,14 @@ void KickForgeDuckerAudioProcessorEditor::resized()
 
     // Header
     auto header = area.removeFromTop (48);
-    header.removeFromLeft (338); // Logo + Title + Subtitle (zero overlap!)
+    header.removeFromLeft (354); // Logo + Title + Subtitle (zero overlap!)
     prevPresetBtn.setBounds (header.removeFromLeft (24).reduced (1, 10));
     presetBtn.setBounds     (header.removeFromLeft (168).reduced (2, 10));
     nextPresetBtn.setBounds (header.removeFromLeft (24).reduced (1, 10));
     header.removeFromLeft (6);
-    slotABtn.setBounds  (header.removeFromLeft (24).reduced (1, 10));
-    slotBBtn.setBounds  (header.removeFromLeft (24).reduced (1, 10));
-    copyABBtn.setBounds (header.removeFromLeft (34).reduced (1, 10));
+    slotABtn.setBounds  (header.removeFromLeft (26).reduced (1, 10));
+    slotBBtn.setBounds  (header.removeFromLeft (26).reduced (1, 10));
+    copyABBtn.setBounds (header.removeFromLeft (44).reduced (1, 10));
 
     activeBtn.setBounds     (header.removeFromRight (64).reduced (2, 10));
     deltaBtn.setBounds      (header.removeFromRight (96).reduced (2, 10));
@@ -683,13 +687,13 @@ void KickForgeDuckerAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (kCrimson.withAlpha (0.55f));
     g.drawHorizontalLine (58, 0.0f, static_cast<float> (getWidth()));
 
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (12.0f, 8.0f, 146.0f, 22.0f), kCrimsonGlow);
+    SonicCrypt::drawLogo (g, juce::Rectangle<float> (12.0f, 8.0f, 166.0f, 22.0f), kCrimsonGlow);
     g.setFont (juce::FontOptions (14.5f, juce::Font::bold));
     g.setColour (kTextBright);
-    g.drawText ("KICKFORGE DUCKER", 164, 8, 165, 22, juce::Justification::centredLeft);
-    g.setFont (juce::FontOptions (9.2f, juce::Font::plain));
+    g.drawText ("KICKFORGE DUCKER", 182, 8, 174, 22, juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (9.4f, juce::Font::plain));
     g.setColour (kTextDim);
-    g.drawText ("SURGICAL FREQUENCY-TRACKING BASS DUCKER  •  ZERO LATENCY", 14, 33, 330, 14, juce::Justification::centredLeft);
+    g.drawText ("SURGICAL FREQUENCY-TRACKING BASS DUCKER  |  ZERO LATENCY", 14, 33, 344, 14, juce::Justification::centredLeft);
 
     auto drawCard = [&] (const juce::Rectangle<int>& box, const juce::String& title, juce::Colour accent)
     {

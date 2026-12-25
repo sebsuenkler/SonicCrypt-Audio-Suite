@@ -29,12 +29,14 @@ inline void drawLogo (juce::Graphics& g, juce::Rectangle<float> area, juce::Colo
     x = cx + emblemR * 0.55f + 4.0f;
 
     // 2. Crisp Vector Bold Wordmark "SONICCRYPT"
-    const float fontH = juce::jlimit (10.5f, 22.0f, h * 0.72f);
+    const float fontH = juce::jlimit (10.5f, 22.0f, h * 0.68f);
     juce::Font font (juce::FontOptions (fontH, juce::Font::bold));
-    font.setExtraKerningFactor (0.10f);
+    font.setExtraKerningFactor (0.08f);
     g.setFont (font);
 
-    const float textW = juce::jmin (area.getRight() - x - h * 0.9f, fontH * 7.6f);
+    const float measuredW = juce::GlyphArrangement::getStringWidth (font, "SONICCRYPT") + 4.0f;
+    const float maxAvailW = juce::jmax (20.0f, area.getRight() - x - h * 0.72f);
+    const float textW     = juce::jmin (maxAvailW, measuredW);
     g.setColour (juce::Colour (0xfff4f7fb));
     g.drawText ("SONICCRYPT", juce::Rectangle<float> (x, area.getY(), textW, h), juce::Justification::centredLeft, false);
 
