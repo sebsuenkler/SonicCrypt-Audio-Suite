@@ -178,8 +178,10 @@ void DuckerKnob::mouseDown (const juce::MouseEvent& e)
             menu.addItem (2, "Clear MIDI CC Mapping");
         menu.addItem (3, "Reset to Default");
 
-        menu.showMenuAsync (juce::PopupMenu::Options(), [this] (int res)
+        juce::Component::SafePointer<DuckerKnob> safeThis (this);
+        menu.showMenuAsync (juce::PopupMenu::Options(), [this, safeThis] (int res)
         {
+            if (safeThis == nullptr) return; // editor was closed while the menu was open
             if (res == 1) processor.startMidiLearn (paramID);
             else if (res == 2) processor.clearMidiMapping (paramID);
             else if (res == 3)

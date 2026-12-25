@@ -304,7 +304,15 @@ bool KickForgeDuckerAudioProcessor::loadUserPreset (const juce::File& file)
     auto xml = juce::parseXML (file);
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return false;
+
+    // Keep the user's Link Channel, and no MIDI map inside the parameter state
+    auto* linkParam = apvts.getParameter ("linkChannel");
+    const float linkValue = linkParam != nullptr ? linkParam->getValue() : 0.0f;
+    xml->deleteAllChildElementsWithTagName ("MIDI_MAP");
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    if (linkParam != nullptr)
+        linkParam->setValueNotifyingHost (linkValue);
+
     currentPresetName = xml->getStringAttribute ("presetName", file.getFileNameWithoutExtension());
     return true;
 }
@@ -375,6 +383,7 @@ void KickForgeDuckerAudioProcessor::getStateInformation (juce::MemoryBlock& dest
     {
         xml->setAttribute ("presetName", currentPresetName);
         xml->setAttribute ("presetIndex", currentPresetIndex);
+        xml->deleteAllChildElementsWithTagName ("MIDI_MAP");
         auto* midiXml = xml->createNewChildElement ("MIDI_MAP");
         const juce::SpinLock::ScopedLockType lock (midiMapLock);
         for (const auto& [cc, id] : ccToParam)
@@ -394,14 +403,24 @@ void KickForgeDuckerAudioProcessor::setStateInformation (const void* data, int s
     {
         currentPresetName  = xml->getStringAttribute ("presetName", "Custom");
         currentPresetIndex = xml->getIntAttribute ("presetIndex", 0);
-        if (auto* midiXml = xml->getChildByName ("MIDI_MAP"))
+        // Projects saved by older versions can contain several maps, the last one is the newest
+        juce::XmlElement* midiXml = nullptr;
+        for (auto* child : xml->getChildWithTagNameIterator ("MIDI_MAP"))
+            midiXml = child;
+        if (midiXml != nullptr)
         {
             const juce::SpinLock::ScopedLockType lock (midiMapLock);
             ccToParam.clear();
             for (auto* m : midiXml->getChildIterator())
                 ccToParam[m->getIntAttribute ("cc", -1)] = m->getStringAttribute ("param");
         }
+        xml->deleteAllChildElementsWithTagName ("MIDI_MAP"); // must not become part of the parameter state
         apvts.replaceState (juce::ValueTree::fromXml (*xml));
+
+        // A/B starts from the loaded project, not from whatever was there before
+        slotAState  = apvts.copyState();
+        slotBState  = apvts.copyState();
+        activeSlotB = false;
     }
 }
 
