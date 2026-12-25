@@ -105,6 +105,8 @@ private:
 
     double currentSampleRate = 44100.0;
     double internalPpqPosition = 0.0;
+    int    heldStepIndex = 0;     // last step / phase, kept while the clock is stopped
+    double heldStepPhase = 0.0;
 
     std::atomic<int>   currentStepAtomic      { 0 };
     std::atomic<float> currentStepPhaseAtomic { 0.0f };

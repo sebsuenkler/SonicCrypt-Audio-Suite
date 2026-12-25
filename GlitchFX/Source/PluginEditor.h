@@ -193,6 +193,49 @@ private:
 };
 
 //==============================================================================
+// ComboBox that also reports picking the item that is already selected (reload)
+//==============================================================================
+class ReselectComboBox : public juce::ComboBox
+{
+public:
+    std::function<void()> onReselect;
+
+    void showPopup() override
+    {
+        if (! isEnabled())
+            return;
+
+        auto menu = *getRootMenu();
+        for (juce::PopupMenu::MenuItemIterator it (menu, true); it.next();)
+        {
+            auto& item = it.getItem();
+            if (item.itemID != 0)
+                item.isTicked = (item.itemID == getSelectedId());
+        }
+
+        menu.setLookAndFeel (&getLookAndFeel());
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this)
+                                                      .withItemThatMustBeVisible (getSelectedId())
+                                                      .withInitiallySelectedItem (getSelectedId())
+                                                      .withMinimumWidth (getWidth())
+                                                      .withMaximumNumColumns (1)
+                                                      .withStandardItemHeight (getHeight() - 2),
+                            [safe = juce::Component::SafePointer<ReselectComboBox> (this)] (int res)
+        {
+            if (safe == nullptr)
+                return;
+            safe->hidePopup();
+            if (res == 0)
+                return;
+            if (res != safe->getSelectedId())
+                safe->setSelectedId (res);
+            else if (safe->onReselect)
+                safe->onReselect();
+        });
+    }
+};
+
+//==============================================================================
 // Scaled Vector Root Content Component (Fixed Logical 1320 x 860, Vector-Scaled)
 //==============================================================================
 class GlitchMainContentView : public juce::Component
@@ -283,7 +326,7 @@ private:
 
     // Header Controls
     juce::ToggleButton seqEnableBtn  { "SEQ" };
-    juce::ComboBox     presetBox;
+    ReselectComboBox   presetBox;
     juce::TextButton   savePresetBtn { "SAVE" };
     juce::TextButton   loadPresetBtn { "LOAD" };
     juce::TextButton   randomBtn     { "RND ALL" };

@@ -136,13 +136,13 @@ struct HilbertChannel
         for (int i = 0; i < 4; ++i)
         {
             const float cA = kA[i] * kA[i];
-            const float yA = cA * (sigA - ay2[i]) + ax2[i];
+            const float yA = cA * (sigA + ay2[i]) - ax2[i];
             ax2[i] = ax1[i]; ax1[i] = sigA;
             ay2[i] = ay1[i]; ay1[i] = yA;
             sigA = yA;
 
             const float cB = kB[i] * kB[i];
-            const float yB = cB * (sigB - by2[i]) + bx2[i];
+            const float yB = cB * (sigB + by2[i]) - bx2[i];
             bx2[i] = bx1[i]; bx1[i] = sigB;
             by2[i] = by1[i]; by1[i] = yB;
             sigB = yB;
@@ -189,7 +189,7 @@ public:
 
         writePos = 0;
         stepStartWritePos = 0;
-        lastStepIndex = -1;
+        lastAbsoluteStep = -1;
         tapeReadOffset = 0.0;
         stutterReadOffset = 0.0;
         pitchGrainPhase = 0.0;
@@ -203,6 +203,8 @@ public:
         hilbertR.reset();
 
         granSpawnAccum = 0.0;
+        envGran = 0.0f;
+        granDucking = false;
         for (auto& g : granVoices)
             g.active = false;
 
@@ -221,10 +223,13 @@ public:
         juce::dsp::ProcessSpec spec;
         spec.sampleRate = sampleRate;
         spec.maximumBlockSize = 512;
-        spec.numChannels = static_cast<juce::uint32> (channels);
+        spec.numChannels = 2; // Always two filter states: mono runs L and R through separate channels
 
         svfFilter.prepare (spec);
         svfFilter.reset();
+
+        toneSvf.prepare (spec);
+        toneSvf.reset();
 
         gateFilter.prepare (spec);
         gateFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
@@ -238,7 +243,7 @@ public:
         writePos = 0;
         combWritePos = 0;
         stepStartWritePos = 0;
-        lastStepIndex = -1;
+        lastAbsoluteStep = -1;
         tapeReadOffset = 0.0;
         stutterReadOffset = 0.0;
         pitchGrainPhase = 0.0;
@@ -251,6 +256,8 @@ public:
         hilbertL.reset();
         hilbertR.reset();
         granSpawnAccum = 0.0;
+        envGran = 0.0f;
+        granDucking = false;
         for (auto& g : granVoices)
             g.active = false;
         gateEnvL = 1.0f;
@@ -259,8 +266,12 @@ public:
         combDampStateL = 0.0f;
         combDampStateR = 0.0f;
         svfFilter.reset();
+        toneSvf.reset();
         gateFilter.reset();
     }
+
+    // Makes the next sample count as the start of a new step (e.g. after a MIDI / audio retrigger)
+    void forceStepStart() noexcept { lastAbsoluteStep = -1; }
 
     float getLastGateEnvelope() const noexcept
     {
@@ -270,6 +281,7 @@ public:
     void processSample (float& left,
                         float& right,
                         int stepIndex,
+                        juce::int64 absoluteStep,
                         double stepPhase,
                         double stepDurationSamples,
                         const GlitchSequencerData& seq,
@@ -278,10 +290,10 @@ public:
         const float dryL = left;
         const float dryR = right;
 
-        // 1. Detect step transition
-        if (stepIndex != lastStepIndex)
+        // 1. Detect step transition (absolute counter, so 1-step sequences and transport starts count too)
+        if (absoluteStep != lastAbsoluteStep)
         {
-            lastStepIndex = stepIndex;
+            lastAbsoluteStep = absoluteStep;
             stepStartWritePos = writePos;
             tapeReadOffset = 0.0;
             stutterReadOffset = 0.0;
@@ -317,17 +329,21 @@ public:
                 const double grainLen = juce::jmax (64.0, stepDurationSamples / static_cast<double> (subdivMult));
                 const double posInStep = stepPhase * stepDurationSamples;
 
+                // "1x Step" has no room for a live first grain, so it repeats the previous step instead
+                const bool repeatPrevious = (subdivMult == 1);
+                const double liveLen = repeatPrevious ? 0.0 : grainLen;
+
                 // During the very first grain of the step, pass & capture fresh live audio (so Step 1 hits cleanly!)
-                if (posInStep >= grainLen)
+                if (posInStep >= liveLen)
                 {
-                    const double rampSemi = static_cast<double> (params.stutterPitchRamp) * ((posInStep - grainLen) / juce::jmax (1.0, stepDurationSamples));
+                    const double rampSemi = static_cast<double> (params.stutterPitchRamp) * ((posInStep - liveLen) / juce::jmax (1.0, stepDurationSamples));
                     const double speed = std::pow (2.0, rampSemi / 12.0);
                     stutterReadOffset = std::fmod (stutterReadOffset + speed, grainLen);
                     if (stutterReadOffset < 0.0)
                         stutterReadOffset += grainLen;
 
                     // Read from the freshly captured first grain starting at stepStartWritePos!
-                    const double readIdx = static_cast<double> (stepStartWritePos) + stutterReadOffset;
+                    const double readIdx = static_cast<double> (stepStartWritePos) - (repeatPrevious ? grainLen : 0.0) + stutterReadOffset;
 
                     const double normGrain = stutterReadOffset / grainLen;
                     const double fadeEdge = juce::jlimit (0.02, 0.40, static_cast<double> (params.stutterWindow));
@@ -359,11 +375,11 @@ public:
                 else
                     speed = std::pow (effPhase, 0.6 + curve * 1.8);                        // Smooth spin-up
 
-                tapeReadOffset += speed;
                 // Starts right at stepStartWritePos and naturally falls behind writePos as speed < 1.0!
                 const double readIdx = (params.tapeDirection == 0)
                                      ? (static_cast<double> (stepStartWritePos) + tapeReadOffset)
                                      : (static_cast<double> (stepStartWritePos) - stepDurationSamples * 0.5 + tapeReadOffset);
+                tapeReadOffset += speed; // after the read position is taken, otherwise it runs ahead of the write head
 
                 float fade = 1.0f;
                 if (params.tapeDirection == 0 && effPhase > 0.88)
@@ -451,7 +467,7 @@ public:
                 }
             }
 
-            // --- 6-VOICE STEREO GRANULAR SYNTHESIS CLOUD (gain-normalized!) ---
+            // --- 16-VOICE STEREO GRANULAR SYNTHESIS CLOUD (gain-normalized!) ---
             if (doGranular && params.granularMix > 0.001f)
             {
                 const double spawnInterval = sampleRate / juce::jlimit (4.0, 65.0, static_cast<double> (params.granularDensity));
@@ -490,11 +506,18 @@ public:
                 ++activeGrains;
             }
 
-            if (activeGrains > 0 && params.granularMix > 0.001f)
+            // Dry ducking starts with the first grain, holds until the step ends and is always click-free
+            granDucking = doGranular && (granDucking || activeGrains > 0);
+            envGran = smoothEnvelope (envGran, granDucking ? 1.0f : 0.0f);
+
+            if ((activeGrains > 0 || envGran > 0.0005f) && params.granularMix > 0.001f)
             {
-                const float normGain = 0.85f / std::sqrt (static_cast<float> (activeGrains));
+                // Constant gain from the expected overlap (a per-sample grain count would step at every grain edge)
+                const float overlap = juce::jlimit (4.0f, 65.0f, params.granularDensity)
+                                    * juce::jlimit (0.004f, 0.22f, params.granularSizeMs * 0.001f);
+                const float normGain = 0.85f / std::sqrt (juce::jlimit (1.0f, static_cast<float> (kNumGranVoices), overlap));
                 const float gMix = clamp01 (params.granularMix);
-                const float dryAtten = doGranular ? (1.0f - gMix * 0.55f) : 1.0f;
+                const float dryAtten = 1.0f - gMix * 0.55f * envGran;
                 procL = procL * dryAtten + granSumL * normGain * gMix;
                 procR = procR * dryAtten + granSumR * normGain * gMix;
             }
@@ -556,8 +579,8 @@ public:
             const float cosR = static_cast<float> (std::cos (freqShiftPhaseR * juce::MathConstants<double>::twoPi));
             const float sinR = static_cast<float> (std::sin (freqShiftPhaseR * juce::MathConstants<double>::twoPi));
 
-            const float fsL = iL * cosL - qL * sinL;
-            const float fsR = iR * cosR - qR * sinR;
+            const float fsL = iL * cosL + qL * sinL;
+            const float fsR = iR * cosR + qR * sinR;
 
             freqShiftFbL = fsL;
             freqShiftFbR = fsR;
@@ -642,60 +665,59 @@ public:
                                 && step.filterModActive.load (std::memory_order_relaxed);
         envFilter = smoothEnvelope (envFilter, stepFilterMod ? 1.0f : 0.0f);
 
-        if (envFilter > 0.002f || std::abs (params.toneFilter) > 0.02f)
+        if (envFilter > 0.002f)
         {
-            float fL = procL;
-            float fR = procR;
-
-            if (envFilter > 0.002f)
-            {
-                if (params.wobbleFilterType == 1)
-                    svfFilter.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-                else if (params.wobbleFilterType == 2)
-                    svfFilter.setType (juce::dsp::StateVariableTPTFilterType::highpass);
-                else
-                    svfFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
-
-                static constexpr double kWobbleMult[4] = { 0.5, 1.0, 2.0, 4.0 };
-                const double wPhase = std::fmod (stepPhase * kWobbleMult[juce::jlimit (0, 3, params.filterWobbleRate)], 1.0);
-
-                float lfo = 0.0f;
-                if (params.filterWobbleShape == 1)
-                    lfo = static_cast<float> (1.0 - wPhase);
-                else if (params.filterWobbleShape == 2)
-                    lfo = static_cast<float> (wPhase);
-                else
-                    lfo = static_cast<float> (std::sin (wPhase * juce::MathConstants<double>::pi));
-
-                const float depth = juce::jlimit (0.05f, 1.0f, params.filterWobbleDepth);
-                const float cutoff = 160.0f * std::pow (42.0f, lfo * depth);
-                svfFilter.setCutoffFrequency (juce::jlimit (100.0f, static_cast<float> (sampleRate * 0.44), cutoff));
-                svfFilter.setResonance (juce::jlimit (0.7f, 4.2f, params.filterReso + 1.1f * depth));
-
-                fL = svfFilter.processSample (0, procL);
-                fR = svfFilter.processSample (channels > 1 ? 1 : 0, procR);
-                procL = procL * (1.0f - envFilter) + fL * envFilter;
-                procR = procR * (1.0f - envFilter) + fR * envFilter;
-            }
-            else if (params.toneFilter < 0.0f)
-            {
+            if (params.wobbleFilterType == 1)
+                svfFilter.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+            else if (params.wobbleFilterType == 2)
+                svfFilter.setType (juce::dsp::StateVariableTPTFilterType::highpass);
+            else
                 svfFilter.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+
+            static constexpr double kWobbleMult[4] = { 0.5, 1.0, 2.0, 4.0 };
+            const double wPhase = std::fmod (stepPhase * kWobbleMult[juce::jlimit (0, 3, params.filterWobbleRate)], 1.0);
+
+            float lfo = 0.0f;
+            if (params.filterWobbleShape == 1)
+                lfo = static_cast<float> (1.0 - wPhase);
+            else if (params.filterWobbleShape == 2)
+                lfo = static_cast<float> (wPhase);
+            else
+                lfo = static_cast<float> (std::sin (wPhase * juce::MathConstants<double>::pi));
+
+            const float depth = juce::jlimit (0.05f, 1.0f, params.filterWobbleDepth);
+            const float cutoff = 160.0f * std::pow (42.0f, lfo * depth);
+            svfFilter.setCutoffFrequency (juce::jlimit (100.0f, static_cast<float> (sampleRate * 0.44), cutoff));
+            svfFilter.setResonance (juce::jlimit (0.7f, 4.2f, params.filterReso + 1.1f * depth));
+
+            const float fL = svfFilter.processSample (0, procL);
+            const float fR = svfFilter.processSample (1, procR);
+            procL = procL * (1.0f - envFilter) + fL * envFilter;
+            procR = procR * (1.0f - envFilter) + fR * envFilter;
+        }
+
+        // DJ tone filter: own filter state and always active, also on wobble steps
+        if (std::abs (params.toneFilter) > 0.02f)
+        {
+            if (params.toneFilter < 0.0f)
+            {
+                toneSvf.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
                 const float norm = 1.0f + params.toneFilter;
                 const float cutoff = 180.0f * std::pow (100.0f, norm);
-                svfFilter.setCutoffFrequency (juce::jlimit (80.0f, static_cast<float> (sampleRate * 0.45), cutoff));
-                svfFilter.setResonance (juce::jlimit (0.5f, 3.2f, params.filterReso));
-                procL = svfFilter.processSample (0, procL);
-                procR = svfFilter.processSample (channels > 1 ? 1 : 0, procR);
+                toneSvf.setCutoffFrequency (juce::jlimit (80.0f, static_cast<float> (sampleRate * 0.45), cutoff));
+                toneSvf.setResonance (juce::jlimit (0.5f, 3.2f, params.filterReso));
+                procL = toneSvf.processSample (0, procL);
+                procR = toneSvf.processSample (1, procR);
             }
             else
             {
-                svfFilter.setType (juce::dsp::StateVariableTPTFilterType::highpass);
+                toneSvf.setType (juce::dsp::StateVariableTPTFilterType::highpass);
                 const float norm = params.toneFilter;
                 const float cutoff = 30.0f * std::pow (150.0f, norm);
-                svfFilter.setCutoffFrequency (juce::jlimit (20.0f, static_cast<float> (sampleRate * 0.45), cutoff));
-                svfFilter.setResonance (juce::jlimit (0.5f, 3.2f, params.filterReso));
-                procL = svfFilter.processSample (0, procL);
-                procR = svfFilter.processSample (channels > 1 ? 1 : 0, procR);
+                toneSvf.setCutoffFrequency (juce::jlimit (20.0f, static_cast<float> (sampleRate * 0.45), cutoff));
+                toneSvf.setResonance (juce::jlimit (0.5f, 3.2f, params.filterReso));
+                procL = toneSvf.processSample (0, procL);
+                procR = toneSvf.processSample (1, procR);
             }
         }
 
@@ -790,7 +812,7 @@ public:
             gateFilter.setCutoffFrequency (juce::jlimit (150.0f, static_cast<float> (sampleRate * 0.45), cutoff));
             gateFilter.setResonance (0.707f + fAmt * 1.45f);
             procL = gateFilter.processSample (0, procL);
-            procR = gateFilter.processSample (channels > 1 ? 1 : 0, procR);
+            procR = gateFilter.processSample (1, procR);
         }
 
         procL *= gateEnvL;
@@ -941,7 +963,7 @@ private:
         const float bias = asym * 0.40f;
         switch (mode)
         {
-            case 0: return std::tanh (x + bias * x * x) - bias * 0.25f;
+            case 0: return std::tanh (x + bias * x * x / (1.0f + x * x)) - bias * 0.25f;
             case 1: return juce::jlimit (-0.90f, 0.90f, (x + bias * 0.22f) * 1.2f);
             case 2: return std::tanh (std::sin ((x + bias * 0.45f) * 1.5f) * 1.35f);
             case 3: return std::tanh ((std::abs (x) * (1.20f + bias) - 0.35f * x) * 1.4f);
@@ -959,7 +981,7 @@ private:
     int writePos = 0;
     int combWritePos = 0;
     int stepStartWritePos = 0;
-    int lastStepIndex = -1;
+    juce::int64 lastAbsoluteStep = -1;
     double tapeReadOffset = 0.0;
     double stutterReadOffset = 0.0;
     double pitchGrainPhase = 0.0;
@@ -971,9 +993,11 @@ private:
     float  freqShiftFbR = 0.0f;
     HilbertChannel hilbertL, hilbertR;
 
-    static constexpr int kNumGranVoices = 6;
+    static constexpr int kNumGranVoices = 16;
     std::array<GranularVoice, kNumGranVoices> granVoices {};
     double granSpawnAccum = 0.0;
+    float envGran = 0.0f;
+    bool granDucking = false;
 
     float fxSmoothAlpha = 0.99f;
     float envPitch = 0.0f, envRing = 0.0f, envFreqShift = 0.0f;
@@ -992,6 +1016,7 @@ private:
     uint32_t jitterRng = 123456789u;
 
     juce::dsp::StateVariableTPTFilter<float> svfFilter;
+    juce::dsp::StateVariableTPTFilter<float> toneSvf;
     juce::dsp::StateVariableTPTFilter<float> gateFilter;
 };
 

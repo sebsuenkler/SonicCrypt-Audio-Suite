@@ -530,6 +530,7 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
         stepMatrix.repaint();
         selectInspectorLane (activeInspectorLane);
     };
+    presetBox.onReselect = presetBox.onChange; // picking the shown preset again reloads it
     addAndMakeVisible (presetBox);
     refreshPresetList (audioProcessor.getCurrentPresetName());
 
@@ -635,13 +636,14 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
     trancePatternBox.addItem ("Glitch Ratchet",   4);
     trancePatternBox.addItem ("UK Syncopated",    5);
     trancePatternBox.addItem ("All Open (Off)",   6);
-    trancePatternBox.setSelectedId (4, juce::dontSendNotification);
+    trancePatternBox.setTextWhenNothingSelected ("Load Rhythm...");
     trancePatternBox.onChange = [this]()
     {
         const int id = trancePatternBox.getSelectedId();
         if (id >= 1 && id <= 6)
         {
             audioProcessor.sequencerData.loadTranceGatePattern (id - 1);
+            trancePatternBox.setSelectedId (0, juce::dontSendNotification); // so the same rhythm can be loaded again
             stepMatrix.repaint();
         }
     };

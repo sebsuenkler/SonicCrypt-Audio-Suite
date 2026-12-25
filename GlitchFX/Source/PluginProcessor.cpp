@@ -360,6 +360,8 @@ void AntigravityGlitchFXAudioProcessor::prepareToPlay (double sampleRate, int sa
     audioGateTriggered = false;
     audioSilenceSamples = 0;
     internalPpqPosition = 0.0;
+    heldStepIndex = 0;
+    heldStepPhase = 0.0;
     dspEngine.prepare (currentSampleRate, samplesPerBlock, getTotalNumOutputChannels());
 }
 
@@ -523,17 +525,6 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
         }
     }
 
-    // Check if any MIDI Note-On arrived in this block (for live MIDI triggering)
-    bool midiNoteOnInBlock = false;
-    for (const auto metadata : midiMessages)
-    {
-        if (metadata.getMessage().isNoteOn())
-        {
-            midiNoteOnInBlock = true;
-            break;
-        }
-    }
-
     const bool synthTestOn  = testLoopEnabled.load (std::memory_order_relaxed);
     const bool allowAudioTrig = (triggerMode == 0 || triggerMode == 2); // DAW + Audio, or Audio Retrig
     const bool freeRunMode    = (triggerMode == 3);
@@ -550,24 +541,17 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
 
     float maxInPeak  = 0.0f;
     float maxOutPeak = 0.0f;
-    int lastStep = currentStepAtomic.load (std::memory_order_relaxed);
-    float lastPhase = currentStepPhaseAtomic.load (std::memory_order_relaxed);
 
     const int scopeDecimate = juce::jmax (1, static_cast<int> (currentSampleRate / 1800.0));
     constexpr float kAudioTrigThreshold = 0.002f; // ~ -54 dB (ignores digital silence / denormals)
     const int silenceHoldSamples = juce::jmax (128, static_cast<int> (currentSampleRate * 0.30));
 
-    // MIDI Note-On triggers immediately from Step 1
-    if (allowAudioTrig && midiNoteOnInBlock)
-    {
-        audioGateTriggered  = true;
-        audioSilenceSamples = 0;
-        internalPpqPosition = 0.0;
-    }
-
     bool anySampleRunning = false;
     bool anySampleAudioTriggered = false;
-    bool usingHostClock = (hostPlaying && triggerMode != 2);
+    const bool usingHostClock = (hostPlaying && triggerMode != 2);
+
+    auto midiIt = midiMessages.cbegin();
+    const auto midiEnd = midiMessages.cend();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -577,6 +561,20 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
         // Pre-effect raw dry input level for audio-input triggering (e.g. Renoise live keyboard/MIDI preview)
         const float rawInAbs = juce::jmax (std::abs (sL), std::abs (sR));
 
+        // MIDI Note-On triggers from Step 1, exactly at its position in the block
+        while (midiIt != midiEnd && (*midiIt).samplePosition <= i)
+        {
+            if (allowAudioTrig && (*midiIt).getMessage().isNoteOn())
+            {
+                audioGateTriggered  = true;
+                audioSilenceSamples = 0;
+                internalPpqPosition = 0.0;
+                if (! usingHostClock)
+                    dspEngine.forceStepStart();
+            }
+            ++midiIt;
+        }
+
         if (allowAudioTrig)
         {
             if (rawInAbs > kAudioTrigThreshold)
@@ -585,6 +583,8 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
                 {
                     audioGateTriggered = true;
                     internalPpqPosition = 0.0; // Start fresh on Step 1 on new note/audio hit!
+                    if (! usingHostClock)
+                        dspEngine.forceStepStart();
                 }
                 audioSilenceSamples = 0;
             }
@@ -609,8 +609,10 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
 
         p.seqEnabled = seqMasterParam && clockRunningNow;
 
-        int stepIndex = lastStep;
-        double stepPhase = static_cast<double> (lastPhase);
+        int stepIndex = heldStepIndex;
+        double stepPhase = heldStepPhase;
+        juce::int64 absoluteStep = -1; // -1 = clock stopped, so the next start is a new step
+        double stepLengthSamples = stepDurationSamples;
 
         if (clockRunningNow)
         {
@@ -622,7 +624,7 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
             if (usingHostClock)
             {
                 currentPpq = blockStartPpq + static_cast<double> (i) * ppqPerSample;
-                internalPpqPosition = currentPpq;
+                internalPpqPosition = currentPpq + ppqPerSample;
             }
             else
             {
@@ -633,6 +635,7 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
             double totalStepsFloat = currentPpq / stepLengthPpq;
             if (totalStepsFloat < 0.0)
                 totalStepsFloat = 0.0;
+            totalStepsFloat += 1.0e-6; // rounding guard: step edges must not depend on where a block starts
 
             const double pairPos = std::fmod (totalStepsFloat, 2.0);
             const double pairIndex = std::floor (totalStepsFloat / 2.0);
@@ -650,11 +653,12 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
                 stepPhase = (pairPos - swingSplit) / (2.0 - swingSplit);
             }
 
-            const int absoluteStep = static_cast<int> (pairIndex) * 2 + pairOffsetStep;
-            stepIndex = ((absoluteStep % p.numActiveSteps) + p.numActiveSteps) % p.numActiveSteps;
+            absoluteStep = static_cast<juce::int64> (pairIndex) * 2 + pairOffsetStep;
+            stepIndex = static_cast<int> (absoluteStep % p.numActiveSteps);
+            stepLengthSamples = stepDurationSamples * (pairOffsetStep == 0 ? swingSplit : (2.0 - swingSplit));
 
-            lastStep  = stepIndex;
-            lastPhase = static_cast<float> (stepPhase);
+            heldStepIndex = stepIndex;
+            heldStepPhase = stepPhase;
         }
 
         if (synthTestOn)
@@ -691,7 +695,7 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
 
         maxInPeak = juce::jmax (maxInPeak, std::abs (sL), std::abs (sR));
 
-        dspEngine.processSample (sL, sR, stepIndex, stepPhase, stepDurationSamples, sequencerData, p);
+        dspEngine.processSample (sL, sR, stepIndex, absoluteStep, stepPhase, stepLengthSamples, sequencerData, p);
 
         leftChan[i] = sL;
         if (rightChan != nullptr)
@@ -713,8 +717,8 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
     transportRunningAtomic.store (anySampleRunning, std::memory_order_relaxed);
     audioTriggeredAtomic.store (anySampleAudioTriggered, std::memory_order_relaxed);
 
-    currentStepAtomic.store (anySampleRunning ? lastStep : 0, std::memory_order_relaxed);
-    currentStepPhaseAtomic.store (anySampleRunning ? lastPhase : 0.0f, std::memory_order_relaxed);
+    currentStepAtomic.store (anySampleRunning ? heldStepIndex : 0, std::memory_order_relaxed);
+    currentStepPhaseAtomic.store (anySampleRunning ? static_cast<float> (heldStepPhase) : 0.0f, std::memory_order_relaxed);
 
     const float prevIn  = inputLevelAtomic.load (std::memory_order_relaxed);
     const float prevOut = outputLevelAtomic.load (std::memory_order_relaxed);
@@ -752,6 +756,7 @@ void AntigravityGlitchFXAudioProcessor::setStateInformation (const void* data, i
             if (savedName.isNotEmpty())
                 setCurrentPresetName (savedName);
             sequencerData.readFromXml (*xmlState);
+            xmlState->deleteAllChildElementsWithTagName ("GlitchSequence"); // must not end up in the parameter state
             apvts.replaceState (juce::ValueTree::fromXml (*xmlState));
         }
     }
@@ -793,6 +798,7 @@ bool AntigravityGlitchFXAudioProcessor::loadPresetFromFile (const juce::File& fi
         return false;
 
     sequencerData.readFromXml (*xml);
+    xml->deleteAllChildElementsWithTagName ("GlitchSequence"); // must not end up in the parameter state
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
     return true;
 }
@@ -819,7 +825,11 @@ void AntigravityGlitchFXAudioProcessor::randomizeLaneParameters (Antigravity::Ef
     auto setParam = [this] (const juce::String& id, float plainValue)
     {
         if (auto* param = apvts.getParameter (id))
+        {
+            param->beginChangeGesture();
             param->setValueNotifyingHost (param->convertTo0to1 (plainValue));
+            param->endChangeGesture();
+        }
     };
 
     using L = Antigravity::EffectLane;

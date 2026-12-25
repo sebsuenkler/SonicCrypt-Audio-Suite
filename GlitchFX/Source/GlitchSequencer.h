@@ -438,7 +438,12 @@ public:
 
     void readFromXml (const juce::XmlElement& parent)
     {
-        if (const auto* seqXml = parent.getChildByName ("GlitchSequence"))
+        // Older versions could store several copies: the last one is the most recent
+        const auto* seqXml = parent.getChildByName ("GlitchSequence");
+        for (const auto* next = seqXml; next != nullptr; next = next->getNextElementWithTagName ("GlitchSequence"))
+            seqXml = next;
+
+        if (seqXml != nullptr)
         {
             if (const auto* lanesXml = seqXml->getChildByName ("LaneStates"))
             {
