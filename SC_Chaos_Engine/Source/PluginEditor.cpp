@@ -130,7 +130,7 @@ void SonicCryptChaosAudioProcessorEditor::paint(juce::Graphics& g) {
     g.fillRoundedRectangle(mainX, bodyY, mainW, (float)getHeight() - bodyY - 10.0f * s, 5.0f);
 
     g.setColour(juce::Colours::grey); g.setFont(juce::FontOptions(14.0f * s));
-    g.drawText("CHAOS ENGINE v1.0", mainX + mainW - 160 * s, 10.0f * s, 150 * s, 80 * s, juce::Justification::centredRight);
+    g.drawText("CHAOS ENGINE v1.1", mainX + mainW - 160 * s, 10.0f * s, 150 * s, 80 * s, juce::Justification::centredRight);
 
     if (overlay.isVisible()) overlay.repaint();
 }
