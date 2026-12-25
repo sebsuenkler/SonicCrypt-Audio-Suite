@@ -147,6 +147,17 @@ void CrossoverSpectrumDisplay::mouseDown (const juce::MouseEvent& e)
         const float d = std::abs (e.position.x - xPos[i]);
         if (d < bestDist) { bestDist = d; dragIdx = i; }
     }
+    if (dragIdx >= 0)
+        if (auto* p = processor.apvts.getParameter ("xover" + juce::String (dragIdx + 1)))
+            p->beginChangeGesture();
+}
+
+void CrossoverSpectrumDisplay::mouseUp (const juce::MouseEvent&)
+{
+    if (dragIdx >= 0)
+        if (auto* p = processor.apvts.getParameter ("xover" + juce::String (dragIdx + 1)))
+            p->endChangeGesture();
+    dragIdx = -1;
 }
 
 void CrossoverSpectrumDisplay::mouseDrag (const juce::MouseEvent& e)
@@ -319,7 +330,7 @@ OverpressureAudioProcessorEditor::OverpressureAudioProcessorEditor (Overpressure
 {
     setLookAndFeel (&lnf);
     setResizable (true, true);
-    setResizeLimits (980, 620, 1800, 1100);
+    setResizeLimits (1170, 620, 1800, 1100); // narrower, the gain knobs would cover the header buttons
 
     // Header buttons
     prevPresetBtn.onClick = [this]() { processor.stepPreset (-1); presetBtn.setButtonText (processor.getCurrentPresetName()); };
@@ -613,6 +624,7 @@ void OverpressureAudioProcessorEditor::timerCallback()
 {
     spectrumDisplay.updateSpectrum();
     presetBtn.setButtonText (processor.getCurrentPresetName());
+    abBtn.setButtonText (processor.isSlotBActive() ? "A/B: B" : "A/B: A");
     osBtn.setButtonText (osBtn.getToggleState() ? "8x HQ OS" : "4x OS");
     excPreBtn.setButtonText (excPreBtn.getToggleState() ? "PRE-DIST" : "POST-DIST");
     repaint (0, 0, getWidth(), 72);

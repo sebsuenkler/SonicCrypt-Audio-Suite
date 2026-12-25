@@ -44,7 +44,8 @@ inline const juce::StringArray& getPresetCategories()
         "Industrial Drums",
         "Schranz & Extreme",
         "Parallel Bass & Acid",
-        "Mastering & Glue"
+        "Mastering & Glue",
+        "User"
     };
     return cats;
 }
@@ -223,7 +224,8 @@ public:
             e.category   = fac[static_cast<size_t> (i)].category;
             e.isFactory  = true;
             e.factoryIdx = i;
-            e.isFavorite = favorites.count (e.name.toStdString()) > 0 || fac[static_cast<size_t> (i)].fav;
+            // For built-in favorites an entry in the list means that the star was taken away
+            e.isFavorite = (favorites.count (e.name.toStdString()) > 0) != fac[static_cast<size_t> (i)].fav;
             out.push_back (std::move (e));
         }
         for (const auto& f : getUserDir().findChildFiles (juce::File::findFiles, false, "*.scovp"))

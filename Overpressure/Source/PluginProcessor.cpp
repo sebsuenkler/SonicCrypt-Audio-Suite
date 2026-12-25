@@ -271,7 +271,13 @@ void OverpressureAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         setLatencySamples (lat);
     }
 
-    engine.process (buffer, ep);
+    // Some hosts send more samples than announced: split those blocks
+    const int maxChunk = engine.getMaxBlockSize();
+    for (int start = 0; start < N; start += maxChunk)
+    {
+        juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), std::min (2, numCh), start, std::min (maxChunk, N - start));
+        engine.process (chunk, ep);
+    }
 
     float oPkL = 0.0f, oPkR = 0.0f;
     const float* oL = buffer.getReadPointer (0);
@@ -307,6 +313,12 @@ void OverpressureAudioProcessor::loadFactoryPreset (int idx)
     if (table.empty()) return;
     const int safeIdx = ((idx % static_cast<int> (table.size())) + static_cast<int> (table.size())) % static_cast<int> (table.size());
     const auto& pr = table[static_cast<size_t> (safeIdx)];
+
+    // Everything the preset does not define goes back to its default (the quality setting stays)
+    for (auto* param : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (param))
+            if (rp->paramID != "os_8x")
+                rp->setValueNotifyingHost (rp->getDefaultValue());
 
     setParamPlain ("in_gain", 0.0f);
     setParamPlain ("out_gain", 0.0f);
@@ -552,6 +564,18 @@ void OverpressureAudioProcessor::getStateInformation (juce::MemoryBlock& destDat
     {
         xml->setAttribute ("presetName", getCurrentPresetName());
         xml->setAttribute ("presetCat",  getCurrentPresetCategory());
+
+        xml->deleteAllChildElementsWithTagName ("MIDI_MAP");
+        auto* midiXml = xml->createNewChildElement ("MIDI_MAP");
+        for (int cc = 0; cc < 128; ++cc)
+        {
+            if (auto* mapped = ccMap[static_cast<size_t> (cc)].load (std::memory_order_acquire))
+            {
+                auto* m = midiXml->createNewChildElement ("MAP");
+                m->setAttribute ("cc", cc);
+                m->setAttribute ("param", mapped->paramID);
+            }
+        }
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -565,7 +589,25 @@ void OverpressureAudioProcessor::setStateInformation (const void* data, int size
             const juce::ScopedLock sl (metaLock);
             currentPresetName     = xml->getStringAttribute ("presetName", "Custom");
             currentPresetCategory = xml->getStringAttribute ("presetCat",  "User");
+
+            if (auto* midiXml = xml->getChildByName ("MIDI_MAP"))
+            {
+                for (auto& slot : ccMap) slot.store (nullptr, std::memory_order_release);
+                for (auto* m : midiXml->getChildIterator())
+                {
+                    const int cc = m->getIntAttribute ("cc", -1);
+                    if (cc >= 0 && cc < 128)
+                        ccMap[static_cast<size_t> (cc)].store (apvts.getParameter (m->getStringAttribute ("param")), std::memory_order_release);
+                }
+                xml->deleteAllChildElementsWithTagName ("MIDI_MAP"); // must not become part of the parameter state
+            }
+
             apvts.replaceState (juce::ValueTree::fromXml (*xml));
+
+            // A/B starts from the loaded project, not from whatever was there before
+            slotAState = apvts.copyState();
+            slotBState = apvts.copyState();
+            slotBActive = false;
         }
     }
 }

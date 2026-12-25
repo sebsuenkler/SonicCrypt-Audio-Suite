@@ -533,8 +533,9 @@ public:
             shapers8x[b].prepare (sr * 8.0, kPivots[b]);
         }
 
-        // Dry latency compensation ring buffer (max 256 samples > max IIR oversampling latency)
-        dryDelayBuf.setSize (2, 512, false, true, true);
+        // Dry latency compensation ring buffer: a whole block is written before it is read back,
+        // so it has to hold one block + max. latency (256 samples > max IIR oversampling latency)
+        dryDelayBuf.setSize (2, juce::nextPowerOfTwo (maxBlock + 256), false, true, false);
         dryDelayWrite = 0;
 
         // Exciter HPF
@@ -548,6 +549,7 @@ public:
         for (int c = 0; c < 2; ++c)
             for (int i = 0; i < 6; ++i)
                 eqFilters[c][i].reset();
+        lastEqHpf = -1.0f; // the sample rate may have changed: always recalculate
         updateEqCoeffs (RackParams {});
 
         // Glue compressor sidechain HPF
@@ -576,6 +578,7 @@ public:
         compGrDb  = 0.0f;
         limGain   = 1.0f;
         limGrDb   = 0.0f;
+        outLimGain = 1.0f;
         agDryMs   = 0.0f;
         agWetMs   = 0.0f;
         agGainLin = 1.0f;
@@ -586,6 +589,9 @@ public:
             for (int i = 0; i < 6; ++i) eqFilters[c][i].reset();
         }
     }
+
+    /** Largest block process() may be called with (longer ones have to be split) */
+    int getMaxBlockSize() const noexcept { return maxBlock; }
 
     int getLatencySamples (bool os8xHQ) const noexcept
     {
@@ -654,6 +660,13 @@ public:
         const float gMix      = juce::jlimit (0.0f, 1.0f, p.globalMix);
         constexpr float kGatePow = 4.0e-6f; // ~ -54 dBFS RMS gate (never boosts noise floor!)
 
+        // Auto-gain, dry mix and output trim come after the rack limiter and can push the signal
+        // over its ceiling again, so the same ceiling guards the plugin output as well
+        const float ceilLin  = juce::Decibels::decibelsToGain (juce::jlimit (-12.0f, 0.0f, p.rack.limCeilDb));
+        const float limRel   = 1.0f - std::exp (-1.0f / static_cast<float> (sr * 0.06));
+        float minOutLimGain  = 1.0f;
+        if (! p.rack.limOn) outLimGain = 1.0f;
+
         for (int n = 0; n < numSamples; ++n)
         {
             const int ri = (writeStart + n - latencySamp + dryDelayBuf.getNumSamples()) & delayMask;
@@ -678,13 +691,25 @@ public:
             wetL *= agGainLin;
             wetR *= agGainLin;
 
-            const float outL = sanitizeSample ((dryL * (1.0f - gMix) + wetL * gMix) * outGainLin);
-            const float outR = sanitizeSample ((dryR * (1.0f - gMix) + wetR * gMix) * outGainLin);
+            float outL = sanitizeSample ((dryL * (1.0f - gMix) + wetL * gMix) * outGainLin);
+            float outR = sanitizeSample ((dryR * (1.0f - gMix) + wetR * gMix) * outGainLin);
+
+            if (p.rack.limOn)
+            {
+                const float pk = std::max (std::abs (outL), std::abs (outR));
+                const float targetG = pk > ceilLin ? (ceilLin / pk) : 1.0f;
+                if (targetG < outLimGain) outLimGain = targetG;
+                else                      outLimGain += limRel * (1.0f - outLimGain);
+                minOutLimGain = std::min (minOutLimGain, outLimGain);
+                outL = juce::jlimit (-ceilLin, ceilLin, outL * outLimGain);
+                outR = juce::jlimit (-ceilLin, ceilLin, outR * outLimGain);
+            }
 
             chL[n] = outL;
             if (isStereo) chR[n] = outR;
         }
         agCurrentDb = juce::Decibels::gainToDecibels (std::max (1.0e-4f, agGainLin));
+        limGrDb = std::max (limGrDb, -juce::Decibels::gainToDecibels (std::max (1.0e-4f, minOutLimGain)));
     }
 
     float getAutoGainDb() const noexcept { return agCurrentDb; }
@@ -717,7 +742,7 @@ private:
                                                 static_cast<size_t> (buffer.getNumSamples()));
         auto osBlock = os.processSamplesUp (baseBlock);
         const size_t osN = osBlock.getNumSamples();
-        const bool stereo = (osBlock.getNumChannels() >= 2);
+        const bool stereo = (numCh >= 2); // osBlock always has 2 channels, in mono the 2nd one is stale
         float* osL = osBlock.getChannelPointer (0);
         float* osR = stereo ? osBlock.getChannelPointer (1) : nullptr;
 
@@ -979,6 +1004,7 @@ private:
     float trFastEnv = 0.0f, trSlowEnv = 0.0f;
     float compEnvDb = -90.0f, compGrDb = 0.0f;
     float limGain   = 1.0f,   limGrDb  = 0.0f;
+    float outLimGain = 1.0f;
 
     float agDryMs = 0.0f, agWetMs = 0.0f, agGainLin = 1.0f, agCurrentDb = 0.0f;
 };

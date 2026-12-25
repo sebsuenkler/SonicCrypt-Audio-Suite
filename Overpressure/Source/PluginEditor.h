@@ -131,7 +131,7 @@ public:
     void paint (juce::Graphics& g) override;
     void mouseDown (const juce::MouseEvent& e) override;
     void mouseDrag (const juce::MouseEvent& e) override;
-    void mouseUp   (const juce::MouseEvent&) override { dragIdx = -1; }
+    void mouseUp   (const juce::MouseEvent&) override;
 
 private:
     float freqToX (float hz, float w) const noexcept;
