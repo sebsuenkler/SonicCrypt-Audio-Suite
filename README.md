@@ -16,14 +16,17 @@ Open-source VST3, AU & Standalone audio plugin suite for Dark Electro, Aggrotech
 | **SC Chaos Engine** | VST3i / AU / Standalone | Experimental Industrial Noise Synthesizer featuring smart chaos generation for harsh, unpredictable, and textural soundscapes. |
 | **SC Flux Gate** | VST3 / AU MIDI FX / Standalone | Audio-Triggered Euclidean Sequencer that analyzes incoming audio signals to trigger reactive rhythmic Euclidean patterns in real time. |
 | **SC Seq** | VST3i / AU / Standalone | Poly-Rhythmic Multi-Layer Sequencer for complex, evolving rhythmic patterns across multiple independent layers. |
+| **Overpressure** | VST3 / AU / Standalone | 4-Band Phase-Coherent LR4 Parallel Multiband Distortion & Drum Pressure Processor featuring 20 independent per-band distortion algorithms, fixed 4x Polyphase IIR Oversampling (+ 8x HQ mode), latency-aligned parallel dry/wet per band, two-stage silence-gated Auto-Gain, 5-module Drum Finish Rack (Exciter, 6-Band EQ, Transient Shaper, Glue Compressor, Soft/Hard Clipper + True-Peak Safety Limiter), and interactive live FFT crossover editor. |
+| **KickForge** | VST3i / AU / Standalone | Modular 4-Layer Kick Synthesizer (Sub/Body Core with 3-point pitch envelope, MIDI Keytrack & Phase Lock; Mid-Punch; 6-mode Click/Transient; BPM-synced auto-ducked Industrial Rumble + 4x OS Drive/Clipper) with real-time lock-free Frequency-Link Telemetry transmitter (`CH 1–8`) and optional Inline Bass Ducking. |
+| **KickForge Ducker** | VST3 / AU / Standalone | Zero-Latency Surgical Frequency-Tracking Bass Ducker that links directly to **KickForge** (`CH 1–8`, zero DAW routing needed) or tracks any external kick via DAW Sidechain — dynamically carving only the active kick sweep, sub root, and click frequencies out of your bassline with live FFT + EQ notch visualizer and `LISTEN DELTA` auditioning. |
 
 ---
 
-## Prebuilt Downloads (Windows x64 & macOS Universal)
+## Prebuilt Downloads (Windows x64, macOS Universal & Linux x64)
 
 Ready-to-use **VST3**, **AU** (macOS), and **Standalone** builds are available on the [Releases](../../releases) page (built automatically via GitHub Actions).
 
-### Installation (Windows)
+### Installation (Windows x64)
 1. Download the Windows `.zip` archive from [Releases](../../releases).
 2. Extract the `.vst3` folder(s) into:
    ```text
@@ -46,9 +49,17 @@ Ready-to-use **VST3**, **AU** (macOS), and **Standalone** builds are available o
              /Library/Audio/Plug-Ins/VST3/Noctilith.vst3 \
              "/Library/Audio/Plug-Ins/VST3/SC Chaos Engine.vst3" \
              "/Library/Audio/Plug-Ins/VST3/SC Flux Gate.vst3" \
-             "/Library/Audio/Plug-Ins/VST3/SC Seq.vst3"
+             "/Library/Audio/Plug-Ins/VST3/SC Seq.vst3" \
+             /Library/Audio/Plug-Ins/VST3/Overpressure.vst3 \
+             /Library/Audio/Plug-Ins/VST3/KickForge.vst3 \
+             "/Library/Audio/Plug-Ins/VST3/KickForge Ducker.vst3"
    ```
    *(For AU `.component` or Standalone `.app` files, run `xattr -cr` on those paths as well — or open **System Settings → Privacy & Security** and click **Open Anyway**.)*
+
+### Installation (Linux x64)
+1. Download `SonicCrypt-Audio-Suite-Linux-x64.tar.gz` (or an individual plugin archive) from [Releases](../../releases).
+2. Extract the `.vst3` bundle(s) into `~/.vst3/` (or `/usr/lib/vst3/`).
+3. Rescan plugins in your DAW (REAPER, Bitwig, Ardour, Renoise, etc.).
 
 ---
 
@@ -59,7 +70,7 @@ Ready-to-use **VST3**, **AU** (macOS), and **Standalone** builds are available o
 - **C++20 Compiler** (Visual Studio 2022 on Windows, Xcode/Clang on macOS, GCC 11+/Clang on Linux)
 - **Git** (CMake automatically fetches **JUCE 9.0.5** via `FetchContent` if no local `-DJUCE_DIR=...` is provided)
 
-### Build All 4 Plugins (Suite)
+### Build All 10 Plugins (Suite)
 ```bash
 git clone https://github.com/sebsuenkler/SonicCrypt-Audio-Suite.git
 cd SonicCrypt-Audio-Suite

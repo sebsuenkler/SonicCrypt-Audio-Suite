@@ -1,4 +1,4 @@
-name: Build SonicCrypt Audio Suite (macOS & Windows)
+name: Build SonicCrypt Audio Suite (macOS, Windows & Linux)
 
 on:
   push:
@@ -42,6 +42,12 @@ jobs:
             prod: SC Flux Gate
           - dir: SC_Seq
             prod: SC Seq
+          - dir: Overpressure
+            prod: Overpressure
+          - dir: KickForge
+            prod: KickForge
+          - dir: KickForgeDucker
+            prod: KickForge Ducker
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -72,6 +78,16 @@ jobs:
         run: |
           cmake --build build --config Release --parallel \
             --target "${{ matrix.dir }}_VST3" "${{ matrix.dir }}_AU" "${{ matrix.dir }}_Standalone"
+
+      - name: Run DSP Tests (when present)
+        run: |
+          if [ "${{ matrix.dir }}" = "Overpressure" ]; then
+            cmake --build build --config Release --parallel --target OverpressureDspTest
+            ./build/OverpressureDspTest
+          elif [ "${{ matrix.dir }}" = "KickForge" ]; then
+            cmake --build build --config Release --parallel --target KickForgeDspTest
+            ./build/KickForgeDspTest
+          fi
 
       - name: Ad-hoc sign & package ${{ matrix.dir }}
         run: |
@@ -115,7 +131,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download all 7 macOS plugin archives
+      - name: Download all 10 macOS plugin archives
         uses: actions/download-artifact@v4
         with:
           pattern: macos-*
@@ -175,7 +191,7 @@ jobs:
           cmake -B build -G "Visual Studio 17 2022" -A x64 `
             -DJUCE_DIR="${{ github.workspace }}\JUCE"
 
-      - name: Build all 7 plugins
+      - name: Build all 10 plugins + DSP test harnesses
         run: |
           cmake --build build --config Release --parallel `
             --target Hellgate_VST3 Hellgate_Standalone `
@@ -184,7 +200,18 @@ jobs:
                      Noctilith_VST3 Noctilith_Standalone `
                      SC_Chaos_Engine_VST3 SC_Chaos_Engine_Standalone `
                      SC_Flux_Gate_VST3 SC_Flux_Gate_Standalone `
-                     SC_Seq_VST3 SC_Seq_Standalone
+                     SC_Seq_VST3 SC_Seq_Standalone `
+                     Overpressure_VST3 Overpressure_Standalone OverpressureDspTest `
+                     KickForge_VST3 KickForge_Standalone KickForgeDspTest `
+                     KickForgeDucker_VST3 KickForgeDucker_Standalone
+
+      - name: Run automated DSP verification tests
+        shell: pwsh
+        run: |
+          & "build/Overpressure/Release/OverpressureDspTest.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "build/KickForge/Release/KickForgeDspTest.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package Windows x64 archives
         shell: pwsh
@@ -198,7 +225,10 @@ jobs:
             @{ Dir="Noctilith";       Prod="Noctilith" },
             @{ Dir="SC_Chaos_Engine"; Prod="SC Chaos Engine" },
             @{ Dir="SC_Flux_Gate";    Prod="SC Flux Gate" },
-            @{ Dir="SC_Seq";          Prod="SC Seq" }
+            @{ Dir="SC_Seq";          Prod="SC Seq" },
+            @{ Dir="Overpressure";    Prod="Overpressure" },
+            @{ Dir="KickForge";       Prod="KickForge" },
+            @{ Dir="KickForgeDucker"; Prod="KickForge Ducker" }
           )
           foreach ($item in $plugins) {
             $D = $item.Dir; $P = $item.Prod
@@ -221,7 +251,109 @@ jobs:
           path: dist/*.zip
 
       - name: Attach Windows builds to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" dist/*.zip --clobber
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if ([string]::IsNullOrEmpty($TAG)) { $TAG = $env:GITHUB_REF_NAME }
+          gh release upload "$TAG" dist/*.zip --clobber
+
+  build-linux:
+    name: Linux x64 (VST3 + Standalone)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install JUCE Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config libasound2-dev libfreetype-dev libfontconfig1-dev \
+            libcurl4-openssl-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
+            libglu1-mesa-dev mesa-common-dev
+
+      - name: Cache JUCE 9.0.5
+        id: cache-juce
+        uses: actions/cache@v4
+        with:
+          path: JUCE
+          key: juce-9.0.5-linux
+
+      - name: Clone JUCE 9.0.5
+        if: steps.cache-juce.outputs.cache-hit != 'true'
+        run: git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git JUCE
+
+      - name: Configure CMake (Linux x64 Ninja Release)
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DJUCE_DIR="${{ github.workspace }}/JUCE"
+
+      - name: Build all 10 plugins + DSP test harnesses
+        run: |
+          cmake --build build --config Release --parallel \
+            --target Hellgate_VST3 Hellgate_Standalone \
+                     HellgateVox_VST3 HellgateVox_Standalone \
+                     GlitchFX_VST3 GlitchFX_Standalone \
+                     Noctilith_VST3 Noctilith_Standalone \
+                     SC_Chaos_Engine_VST3 SC_Chaos_Engine_Standalone \
+                     SC_Flux_Gate_VST3 SC_Flux_Gate_Standalone \
+                     SC_Seq_VST3 SC_Seq_Standalone \
+                     Overpressure_VST3 Overpressure_Standalone OverpressureDspTest \
+                     KickForge_VST3 KickForge_Standalone KickForgeDspTest \
+                     KickForgeDucker_VST3 KickForgeDucker_Standalone
+
+      - name: Run automated DSP verification tests on Linux
+        run: |
+          ./build/Overpressure/OverpressureDspTest
+          ./build/KickForge/KickForgeDspTest
+
+      - name: Package Linux x64 archives
+        run: |
+          mkdir -p dist/suite/VST3 dist/suite/Standalone
+          cp LICENSE README.md dist/suite/
+
+          package_plugin() {
+            local D="$1"
+            local P="$2"
+            local ART="build/${D}/${D}_artefacts/Release"
+            mkdir -p "dist/${D}/VST3" "dist/${D}/Standalone"
+            cp -R "${ART}/VST3/${P}.vst3" "dist/${D}/VST3/"
+            cp "${ART}/Standalone/${P}" "dist/${D}/Standalone/"
+            cp LICENSE "dist/${D}/"
+            tar -czf "dist/SonicCrypt-${D}-Linux-x64.tar.gz" -C "dist/${D}" .
+            cp -R "${ART}/VST3/${P}.vst3" "dist/suite/VST3/"
+            cp "${ART}/Standalone/${P}" "dist/suite/Standalone/"
+          }
+
+          package_plugin "Hellgate"        "Hellgate"
+          package_plugin "HellgateVox"     "HellgateVox"
+          package_plugin "GlitchFX"        "GlitchFX"
+          package_plugin "Noctilith"       "Noctilith"
+          package_plugin "SC_Chaos_Engine" "SC Chaos Engine"
+          package_plugin "SC_Flux_Gate"    "SC Flux Gate"
+          package_plugin "SC_Seq"          "SC Seq"
+          package_plugin "Overpressure"    "Overpressure"
+          package_plugin "KickForge"       "KickForge"
+          package_plugin "KickForgeDucker" "KickForge Ducker"
+
+          tar -czf "dist/SonicCrypt-Audio-Suite-Linux-x64.tar.gz" -C "dist/suite" .
+          ls -lh dist/*.tar.gz
+
+      - name: Upload Linux Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SonicCrypt-Audio-Suite-Linux-x64
+          path: dist/*.tar.gz
+
+      - name: Attach Linux builds to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then TAG="${GITHUB_REF_NAME}"; fi
+          gh release upload "$TAG" dist/*.tar.gz --clobber
