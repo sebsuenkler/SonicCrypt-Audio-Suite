@@ -404,11 +404,11 @@ void HellgateVoxContentView::resized()
     headerRect = b.removeFromTop (52); b.removeFromTop (8);
     auto hr = headerRect.reduced (10, 9);
     hr.removeFromLeft (255);
-    zoomBox.setBounds (hr.removeFromRight (66)); hr.removeFromRight (4);
+    zoomBox.setBounds (hr.removeFromRight (78)); hr.removeFromRight (4);
     helpBtn.setBounds (hr.removeFromRight (28)); hr.removeFromRight (6);
     meterRect = hr.removeFromRight (68).expanded (0, 2); hr.removeFromRight (6);
-    scopeRect = hr.removeFromRight (130).expanded (0, 2); hr.removeFromRight (8);
-    abCopyBtn.setBounds (hr.removeFromRight (40)); hr.removeFromRight (4);
+    scopeRect = hr.removeFromRight (110).expanded (0, 2); hr.removeFromRight (8);
+    abCopyBtn.setBounds (hr.removeFromRight (48)); hr.removeFromRight (4);
     abBtn.setBounds (hr.removeFromRight (58)); hr.removeFromRight (8);
     undoBtn.setBounds (hr.removeFromRight (52)); hr.removeFromRight (4);
     mutBtn.setBounds (hr.removeFromRight (64)); hr.removeFromRight (4);
