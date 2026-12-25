@@ -23,6 +23,35 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+// Older versions appended to an existing preset file instead of overwriting it.
+// Walks over all complete presets in the file and returns the start of the newest one.
+static juce::int64 findNewestPresetStart(juce::InputStream& in)
+{
+    juce::int64 newest = 0;
+    const auto total = in.getTotalLength();
+    while (!in.isExhausted()) {
+        const auto start = in.getPosition();
+        if (in.readString() != "SCBIN4") break;
+        const auto paramSize = in.readInt64();
+        if (paramSize <= 0 || paramSize >= 1024 * 1024 || in.getPosition() + paramSize > total) break;
+        in.setPosition(in.getPosition() + paramSize);
+        bool complete = true;
+        for (int i = 0; i < 4 && complete; ++i) {
+            if (in.isExhausted()) { complete = false; break; }
+            if (!in.readBool()) continue;
+            in.readDouble();
+            const juce::int64 channels = in.readInt();
+            const juce::int64 samples = in.readInt();
+            const auto next = in.getPosition() + channels * samples * (juce::int64)sizeof(float);
+            if (channels <= 0 || channels > 64 || samples < 0 || next > total) complete = false;
+            else in.setPosition(next);
+        }
+        if (!complete) break;
+        newest = start;
+    }
+    return newest;
+}
+
 SonicCryptChaosAudioProcessor::SonicCryptChaosAudioProcessor()
 #ifndef JucePlugin_PreferredChannelConfigurations
     : AudioProcessor(BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true).withOutput("Output", juce::AudioChannelSet::stereo(), true)),
@@ -75,17 +104,30 @@ void SonicCryptChaosAudioProcessor::prepareToPlay(double sampleRate, int samples
     reverbModule.prepare(spec); gainModule.prepare(spec); limiterModule.prepare(spec); limiterModule.setThreshold(-0.5f); limiterModule.setRelease(100.0f);
     lfoPhase = 0.0f; gatePhaseSamples = 0.0; lastNote = 60;
     delayTimeSmoothed.reset(sampleRate, 0.2);
+    delayTimeSmoothed.setCurrentAndTargetValue((float)(*apvts.getRawParameterValue("delayTime") * sampleRate));
+    gateSmoothed.reset(sampleRate, 0.0015);
+    gateSmoothed.setCurrentAndTargetValue(1.0f);
 }
 
 void SonicCryptChaosAudioProcessor::releaseResources() {}
 
 void SonicCryptChaosAudioProcessor::resetEffects() { delayModule.reset(); reverbModule.reset(); lfoPhase = 0.0f; gatePhaseSamples = 0.0; }
 
-void SonicCryptChaosAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+void SonicCryptChaosAudioProcessor::processBlock(juce::AudioBuffer<float>& hostBuffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
-    buffer.clear();
+    hostBuffer.clear();
+    // Only the output channels: the effects are prepared for exactly those
+    const int numOutputs = juce::jmin(hostBuffer.getNumChannels(), getTotalNumOutputChannels());
+    if (numOutputs <= 0) return;
+    juce::AudioBuffer<float> buffer(hostBuffer.getArrayOfWritePointers(), numOutputs, hostBuffer.getNumSamples());
     currentMode = static_cast<ChaosMode>(static_cast<int>(*apvts.getRawParameterValue("mode")));
+
+    // Requested by triggerRandomChaos: done here so voices and effects are only touched by the audio thread
+    if (stopVoicesPending.exchange(false)) {
+        for (int i = 0; i < synth.getNumVoices(); ++i) if (auto* voice = synth.getVoice(i)) voice->stopNote(0.0f, false);
+        resetEffects();
+    }
 
     for (const auto metadata : midiMessages) {
         if (metadata.getMessage().isNoteOn()) {
@@ -123,19 +165,25 @@ void SonicCryptChaosAudioProcessor::processBlock(juce::AudioBuffer<float>& buffe
         int rateIdx = (int)*apvts.getRawParameterValue("rhythmRate");
         float currentGrid = 1.0f; if (rateIdx == 1) currentGrid = 2.0f; else if (rateIdx == 2) currentGrid = 4.0f; else if (rateIdx == 3) currentGrid = 8.0f;
         double samplesPerStep = (60.0 / bpm) * (1.0 / currentGrid) * getSampleRate();
+        auto gateAfterBlock = gateSmoothed;
         for (int c = 0; c < buffer.getNumChannels(); ++c) {
             auto* data = buffer.getWritePointer(c);
             double localGatePhase = gatePhaseSamples;
+            auto localGate = gateSmoothed; // short ramp so the gate does not click
             for (int s = 0; s < buffer.getNumSamples(); ++s) {
                 double effectivePos = isPlaying ? (ppq + (s / getSampleRate()) * (bpm / 60.0)) * currentGrid : (localGatePhase / samplesPerStep);
                 int step = (int)std::floor(effectivePos) % 16;
                 if (step < 0) step = 0; if (step > 15) step = 15;
-                data[s] *= rhythmPattern[step];
+                localGate.setTargetValue(rhythmPattern[step]);
+                data[s] *= localGate.getNextValue();
                 localGatePhase += 1.0;
             }
+            gateAfterBlock = localGate;
             if (c == 0 && !isPlaying) gatePhaseSamples += (double)buffer.getNumSamples();
         }
+        gateSmoothed = gateAfterBlock;
     }
+    else gateSmoothed.setCurrentAndTargetValue(1.0f);
 
     float lfoMod = 0.0f;
     if (*apvts.getRawParameterValue("lfoOn") > 0.5f) {
@@ -178,16 +226,22 @@ void SonicCryptChaosAudioProcessor::processBlock(juce::AudioBuffer<float>& buffe
     filterModule.setMode(juce::dsp::LadderFilterMode::LPF12);
     filterModule.process(context);
 
-    float targetDelay = *apvts.getRawParameterValue("delayTime") * getSampleRate();
+    float targetDelay = (float)(*apvts.getRawParameterValue("delayTime") * getSampleRate());
     delayTimeSmoothed.setTargetValue(targetDelay);
-    float delaySamps = delayTimeSmoothed.getNextValue();
-
-    if (delaySamps > 0 && delaySamps < delayModule.getMaximumDelayInSamples()) {
-        juce::AudioBuffer<float> dryBuffer; dryBuffer.makeCopyOf(buffer);
-        delayModule.setDelay(delaySamps); delayModule.process(context);
-        float fb = *apvts.getRawParameterValue("delayFeedback");
-        for (int c = 0; c < buffer.getNumChannels(); ++c)
-            buffer.addFrom(c, 0, dryBuffer, c, 0, buffer.getNumSamples(), 1.0f - (fb * 0.5f));
+    {
+        const float fb = juce::jlimit(0.0f, 0.95f, apvts.getRawParameterValue("delayFeedback")->load());
+        const float dryLevel = 1.0f - (fb * 0.5f);
+        const float maxDelay = (float)delayModule.getMaximumDelayInSamples();
+        for (int s = 0; s < buffer.getNumSamples(); ++s) {
+            delayModule.setDelay(juce::jlimit(1.0f, maxDelay, delayTimeSmoothed.getNextValue()));
+            for (int c = 0; c < buffer.getNumChannels(); ++c) {
+                auto* data = buffer.getWritePointer(c);
+                const float dry = data[s];
+                const float echo = delayModule.popSample(c);
+                delayModule.pushSample(c, dry + echo * fb);
+                data[s] = echo + dry * dryLevel;
+            }
+        }
     }
 
     juce::dsp::Reverb::Parameters rp;
@@ -204,8 +258,7 @@ void SonicCryptChaosAudioProcessor::processBlock(juce::AudioBuffer<float>& buffe
 
 void SonicCryptChaosAudioProcessor::triggerRandomChaos()
 {
-    for (int i = 0; i < synth.getNumVoices(); ++i) if (auto* voice = synth.getVoice(i)) voice->stopNote(0.0f, false);
-    resetEffects();
+    stopVoicesPending = true;
     juce::Random rng(juce::Time::currentTimeMillis());
     auto setParam = [&](juce::String id, float v) {
         if (auto* p = apvts.getParameter(id)) {
@@ -247,18 +300,36 @@ void SonicCryptChaosAudioProcessor::triggerRandomChaos()
 void SonicCryptChaosAudioProcessor::loadSamplesFromFolder(const juce::File& folder)
 {
     if (!folder.isDirectory()) return;
-    currentSampleFolder = folder;
-    allSamplePaths.clear();
-    juce::StringArray allowedFormats = { "*.wav", "*.aiff", "*.mp3" };
-    for (auto entry : juce::RangedDirectoryIterator(folder, true, allowedFormats.joinIntoString(";")))
-        allSamplePaths.add(entry.getFile().getFullPathName());
+    {
+        juce::ScopedLock sl(sampleContentLock);
+        currentSampleFolder = folder;
+        scanSampleFolder();
+    }
     shuffleSamplesFromCache();
+}
+
+void SonicCryptChaosAudioProcessor::scanSampleFolder()
+{
+    allSamplePaths.clear();
+    juce::StringArray allowedFormats = { "*.wav", "*.aiff", "*.aif", "*.mp3", "*.flac", "*.ogg" };
+    for (auto entry : juce::RangedDirectoryIterator(currentSampleFolder, true, allowedFormats.joinIntoString(";")))
+        allSamplePaths.add(entry.getFile().getFullPathName());
+    scannedSampleFolder = currentSampleFolder;
+}
+
+// Exchanges the finished layers under a short lock, so the audio thread never waits for file access
+void SonicCryptChaosAudioProcessor::swapInLayers(SonicCryptSound& newLayers)
+{
+    auto* sound = dynamic_cast<SonicCryptSound*>(synth.getSound(0).get());
+    if (!sound) return;
+    juce::ScopedLock sl(sampleLoadingLock);
+    std::swap(sound->layers, newLayers.layers);
 }
 
 void SonicCryptChaosAudioProcessor::loadSmartSliceIntoSound(SonicCryptSound* sound, int layerIndex, juce::File file)
 {
     std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(file));
-    if (reader == nullptr) return;
+    if (reader == nullptr || reader->lengthInSamples < 2) return;
     int maxSliceLen = 10 * (int)reader->sampleRate;
     int fileLen = (int)reader->lengthInSamples;
     int sliceLen = juce::jmin(fileLen, maxSliceLen);
@@ -282,16 +353,17 @@ void SonicCryptChaosAudioProcessor::loadSmartSliceIntoSound(SonicCryptSound* sou
 
 void SonicCryptChaosAudioProcessor::shuffleSamplesFromCache()
 {
-    juce::ScopedLock sl(sampleLoadingLock);
+    juce::ScopedLock sl(sampleContentLock);
+    // After loading a preset or project only the folder is known: scan it before the first shuffle
+    if (currentSampleFolder != scannedSampleFolder && currentSampleFolder.isDirectory()) scanSampleFolder();
     if (allSamplePaths.isEmpty()) return;
-    auto* sound = dynamic_cast<SonicCryptSound*>(synth.getSound(0).get());
-    if (!sound) return;
-    sound->clear();
+    juce::ReferenceCountedObjectPtr<SonicCryptSound> newLayers = new SonicCryptSound();
     juce::Random rng(juce::Time::currentTimeMillis());
     for (int i = 0; i < 4; ++i) {
         auto pathIndex = rng.nextInt(allSamplePaths.size());
-        loadSmartSliceIntoSound(sound, i, juce::File(allSamplePaths[pathIndex]));
+        loadSmartSliceIntoSound(newLayers.get(), i, juce::File(allSamplePaths[pathIndex]));
     }
+    swapInLayers(*newLayers);
 }
 
 juce::File SonicCryptChaosAudioProcessor::getPresetFolder() const {
@@ -308,21 +380,24 @@ void SonicCryptChaosAudioProcessor::writeAudioLayerToStream(juce::OutputStream& 
 void SonicCryptChaosAudioProcessor::readAudioLayerFromStream(juce::InputStream& in, SonicCryptSound* sound, int layerIndex) {
     if (in.readBool()) {
         double rate = in.readDouble(); int channels = in.readInt(); int samples = in.readInt();
-        if (channels > 0 && samples > 0 && samples < 100 * 1024 * 1024) {
+        // A damaged file must not make us allocate more than it can contain
+        const juce::int64 bytes = (juce::int64)channels * (juce::int64)samples * (juce::int64)sizeof(float);
+        if (channels > 0 && channels <= 64 && samples > 1 && rate > 0.0 && std::isfinite(rate) && bytes <= in.getNumBytesRemaining()) {
             juce::AudioBuffer<float> buf(channels, samples);
             for (int c = 0; c < channels; ++c) in.read(buf.getWritePointer(c), samples * sizeof(float));
             float pan = 0.5f; if (layerIndex == 0) pan = 0.2f; else if (layerIndex == 1) pan = 0.8f; else if (layerIndex == 2) pan = 0.4f; else pan = 0.6f;
             sound->setLayer(layerIndex, buf, rate, pan);
         }
-        else { in.skipNextBytes(samples * channels * sizeof(float)); }
+        else if (bytes > 0) { in.skipNextBytes(juce::jmin(bytes, in.getNumBytesRemaining())); }
     }
 }
 void SonicCryptChaosAudioProcessor::savePreset(const juce::String& name) {
     auto folder = getPresetFolder(); if (!folder.exists()) folder.createDirectory();
     auto file = folder.getChildFile(name).withFileExtension("scp");
-    juce::ScopedLock sl(sampleLoadingLock);
+    juce::ScopedLock sl(sampleContentLock);
     juce::FileOutputStream out(file);
     if (out.openedOk()) {
+        out.setPosition(0); out.truncate(); // the stream opens at the end of an existing file
         out.writeString("SCBIN4");
         juce::MemoryBlock paramBlock; {
             juce::MemoryOutputStream mos(paramBlock, false); auto state = apvts.copyState();
@@ -338,9 +413,10 @@ void SonicCryptChaosAudioProcessor::savePreset(const juce::String& name) {
 }
 void SonicCryptChaosAudioProcessor::loadPresetFile(const juce::File& file) {
     if (!file.existsAsFile()) return;
-    juce::ScopedLock sl(sampleLoadingLock);
+    juce::ScopedLock sl(sampleContentLock);
     juce::FileInputStream in(file);
     if (in.openedOk()) {
+        in.setPosition(findNewestPresetStart(in));
         if (in.readString() != "SCBIN4") return;
         juce::int64 paramSize = in.readInt64();
         if (paramSize > 0 && paramSize < 1024 * 1024) {
@@ -351,14 +427,15 @@ void SonicCryptChaosAudioProcessor::loadPresetFile(const juce::File& file) {
         currentSampleFolder = juce::File(apvts.state.getProperty("sampleFolder").toString());
         juce::String pat = apvts.state.getProperty("rhythmPattern").toString();
         for (int i = 0; i < 16; ++i) if (i < pat.length()) rhythmPattern[i] = (pat[i] == '1' ? 1.0f : 0.0f);
-        auto* sound = dynamic_cast<SonicCryptSound*>(synth.getSound(0).get());
-        if (sound) { sound->clear(); for (int i = 0; i < 4; ++i) readAudioLayerFromStream(in, sound, i); }
+        juce::ReferenceCountedObjectPtr<SonicCryptSound> newLayers = new SonicCryptSound();
+        for (int i = 0; i < 4; ++i) readAudioLayerFromStream(in, newLayers.get(), i);
+        swapInLayers(*newLayers);
     }
 }
 
 // --- STATE INFORMATION (UPDATED FOR UI SIZE) ---
 void SonicCryptChaosAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
-    juce::ScopedLock sl(sampleLoadingLock);
+    juce::ScopedLock sl(sampleContentLock);
     juce::MemoryOutputStream out(destData, false);
     out.writeString("SCDAW4");
 
@@ -379,7 +456,7 @@ void SonicCryptChaosAudioProcessor::getStateInformation(juce::MemoryBlock& destD
 }
 
 void SonicCryptChaosAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
-    juce::ScopedLock sl(sampleLoadingLock);
+    juce::ScopedLock sl(sampleContentLock);
     juce::MemoryInputStream in(data, sizeInBytes, false);
 
     if (in.readString() == "SCDAW4") {
@@ -410,8 +487,9 @@ void SonicCryptChaosAudioProcessor::setStateInformation(const void* data, int si
             for (int i = 0; i < 16; ++i) if (i < pat.length()) rhythmPattern[i] = (pat[i] == '1' ? 1.0f : 0.0f);
         }
 
-        auto* sound = dynamic_cast<SonicCryptSound*>(synth.getSound(0).get());
-        if (sound) { sound->clear(); for (int i = 0; i < 4; ++i) readAudioLayerFromStream(in, sound, i); }
+        juce::ReferenceCountedObjectPtr<SonicCryptSound> newLayers = new SonicCryptSound();
+        for (int i = 0; i < 4; ++i) readAudioLayerFromStream(in, newLayers.get(), i);
+        swapInLayers(*newLayers);
     }
 }
 bool SonicCryptChaosAudioProcessor::hasEditor() const { return true; }
@@ -420,12 +498,17 @@ const juce::String SonicCryptChaosAudioProcessor::getName() const { return "Soni
 bool SonicCryptChaosAudioProcessor::acceptsMidi() const { return true; }
 bool SonicCryptChaosAudioProcessor::producesMidi() const { return false; }
 bool SonicCryptChaosAudioProcessor::isMidiEffect() const { return false; }
-double SonicCryptChaosAudioProcessor::getTailLengthSeconds() const { return 0.0; }
+double SonicCryptChaosAudioProcessor::getTailLengthSeconds() const { return 12.0; }
 int SonicCryptChaosAudioProcessor::getNumPrograms() { return 1; }
 int SonicCryptChaosAudioProcessor::getCurrentProgram() { return 0; }
 void SonicCryptChaosAudioProcessor::setCurrentProgram(int) {}
 const juce::String SonicCryptChaosAudioProcessor::getProgramName(int) { return {}; }
 void SonicCryptChaosAudioProcessor::changeProgramName(int, const juce::String&) {}
-bool SonicCryptChaosAudioProcessor::isBusesLayoutSupported(const BusesLayout&) const { return true; }
+bool SonicCryptChaosAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+    const auto out = layouts.getMainOutputChannelSet();
+    if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo()) return false;
+    const auto in = layouts.getMainInputChannelSet();
+    return in.isDisabled() || in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
+}
 void SonicCryptChaosAudioProcessor::valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier&) {}
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new SonicCryptChaosAudioProcessor(); }

@@ -27,10 +27,12 @@
 SonicCryptChaosAudioProcessorEditor::SonicCryptChaosAudioProcessorEditor(SonicCryptChaosAudioProcessor& p)
     : AudioProcessorEditor(&p), audioProcessor(p)
 {
-    setResizable(true, true); setResizeLimits(800, 550, 1920, 1080);
+    setResizable(true, true); setResizeLimits(920, 552, 1800, 1080);
+    getConstrainer()->setFixedAspectRatio((double)BASE_WIDTH / (double)BASE_HEIGHT); // the layout scales with the width only
 
     // UPDATED: Use stored size from processor
     setSize(audioProcessor.lastUIWidth, audioProcessor.lastUIHeight);
+    setBoundsConstrained(getBounds());
 
     if (BinaryData::logo_pngSize > 0) logoImage = juce::ImageCache::getFromMemory(BinaryData::logo_png, BinaryData::logo_pngSize);
 
@@ -50,7 +52,8 @@ SonicCryptChaosAudioProcessorEditor::SonicCryptChaosAudioProcessorEditor(SonicCr
     addAndMakeVisible(presetListBox); presetListBox.setRowHeight(25); presetListBox.setColour(juce::ListBox::backgroundColourId, juce::Colours::black.withAlpha(0.3f));
     presetListModel = std::make_unique<PresetListComponent>(presetListBox, [this](juce::File file) {
         overlay.setVisible(true); overlay.toFront(true);
-        juce::Timer::callAfterDelay(50, [this, file]() { audioProcessor.loadPresetFile(file); overlay.setVisible(false);
+        juce::Component::SafePointer<SonicCryptChaosAudioProcessorEditor> safeThis(this);
+        juce::Timer::callAfterDelay(50, [this, safeThis, file]() { if (safeThis == nullptr) return; audioProcessor.loadPresetFile(file); overlay.setVisible(false);
         juce::File f = audioProcessor.getCurrentSampleFolder(); folderPathLabel.setText(f.isDirectory() ? f.getFileName() : "Preset Loaded", juce::dontSendNotification);
             });
         });
@@ -69,7 +72,8 @@ SonicCryptChaosAudioProcessorEditor::SonicCryptChaosAudioProcessorEditor(SonicCr
     addAndMakeVisible(chaosButton);
     chaosButton.onClick = [this]() {
         overlay.setVisible(true); overlay.toFront(true);
-        juce::Timer::callAfterDelay(50, [this]() { audioProcessor.triggerRandomChaos(); overlay.setVisible(false); });
+        juce::Component::SafePointer<SonicCryptChaosAudioProcessorEditor> safeThis(this);
+        juce::Timer::callAfterDelay(50, [this, safeThis]() { if (safeThis == nullptr) return; audioProcessor.triggerRandomChaos(); overlay.setVisible(false); });
         };
 
     addAndMakeVisible(typeLabel); typeLabel.setText("TYPE", juce::dontSendNotification); typeLabel.setColour(juce::Label::textColourId, juce::Colours::grey); typeLabel.setJustificationType(juce::Justification::centred); typeLabel.setFont(juce::FontOptions(12.0f).withStyle("Bold"));
@@ -305,7 +309,7 @@ void SonicCryptChaosAudioProcessorEditor::timerCallback() {
 }
 
 void SonicCryptChaosAudioProcessorEditor::buttonClicked(juce::Button* button) {
-    if (button == &loadFolderButton) { fileChooser = std::make_shared<juce::FileChooser>("Select Samples", juce::File::getSpecialLocation(juce::File::userMusicDirectory)); fileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this](const juce::FileChooser& fc) { auto f = fc.getResult(); if (f.exists()) { folderPathLabel.setText(f.getFileName(), juce::dontSendNotification); overlay.setVisible(true); overlay.toFront(true); juce::Timer::callAfterDelay(50, [this, f]() { audioProcessor.loadSamplesFromFolder(f); overlay.setVisible(false); }); } }); }
+    if (button == &loadFolderButton) { fileChooser = std::make_shared<juce::FileChooser>("Select Samples", juce::File::getSpecialLocation(juce::File::userMusicDirectory)); fileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories, [this](const juce::FileChooser& fc) { auto f = fc.getResult(); if (f.exists()) { folderPathLabel.setText(f.getFileName(), juce::dontSendNotification); overlay.setVisible(true); overlay.toFront(true); juce::Component::SafePointer<SonicCryptChaosAudioProcessorEditor> safeThis(this); juce::Timer::callAfterDelay(50, [this, safeThis, f]() { if (safeThis == nullptr) return; audioProcessor.loadSamplesFromFolder(f); overlay.setVisible(false); }); } }); }
     else if (button == &savePresetButton) { auto d = audioProcessor.getPresetFolder(); fileChooser = std::make_shared<juce::FileChooser>("Save Preset", d, "*.scp"); fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) { auto f = fc.getResult(); if (f != juce::File{}) { if (!f.hasFileExtension("scp")) f = f.withFileExtension("scp"); audioProcessor.savePreset(f.getFileNameWithoutExtension()); presetListModel->refresh(audioProcessor.getPresetFolder()); } }); }
     else if (button == &refreshButton) { presetListModel->refresh(audioProcessor.getPresetFolder()); }
 }

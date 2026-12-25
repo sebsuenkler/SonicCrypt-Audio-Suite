@@ -108,9 +108,10 @@ public:
             for (int L = 0; L < 4; ++L) {
                 if (!playStates[L].active) continue;
                 auto& layer = sound->layers[L];
+                int len = layer.buffer.getNumSamples();
+                if (len < 2) { playStates[L].active = false; continue; } // nothing to loop over
                 const float* inL = layer.buffer.getReadPointer(0);
                 const float* inR = (layer.buffer.getNumChannels() > 1) ? layer.buffer.getReadPointer(1) : inL;
-                int len = layer.buffer.getNumSamples();
 
                 if (playStates[L].pos >= len - 1) {
                     if (shouldLoop) { while (playStates[L].pos >= len - 1) playStates[L].pos -= (len - 1); }
@@ -213,7 +214,9 @@ private:
     juce::Synthesiser synth;
     const int maxVoices = 8;
     juce::AudioFormatManager formatManager;
-    juce::CriticalSection sampleLoadingLock;
+    juce::CriticalSection sampleLoadingLock;  // audio thread vs. layer swap (held very briefly)
+    juce::CriticalSection sampleContentLock;  // loading/saving threads among themselves
+    std::atomic<bool> stopVoicesPending{ false };
 
     juce::dsp::LadderFilter<float> filterModule;
     juce::dsp::Reverb reverbModule;
@@ -223,16 +226,20 @@ private:
     juce::dsp::Limiter<float> limiterModule;
 
     juce::SmoothedValue<float> delayTimeSmoothed;
+    juce::SmoothedValue<float> gateSmoothed;
 
     ChaosMode currentMode = ChaosMode::Rhythm;
     juce::File currentSampleFolder;
+    juce::File scannedSampleFolder;
     juce::StringArray allSamplePaths;
     std::array<float, 16> rhythmPattern;
     float lfoPhase = 0.0f;
     double gatePhaseSamples = 0.0;
     int lastNote = 60;
 
+    void scanSampleFolder();
     void shuffleSamplesFromCache();
+    void swapInLayers(SonicCryptSound& newLayers);
     void loadSmartSliceIntoSound(SonicCryptSound* sound, int layerIndex, juce::File file);
     void writeAudioLayerToStream(juce::OutputStream& out, SonicCryptSound* sound, int layerIndex);
     void readAudioLayerFromStream(juce::InputStream& in, SonicCryptSound* sound, int layerIndex);
