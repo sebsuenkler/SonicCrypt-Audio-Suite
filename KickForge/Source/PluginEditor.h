@@ -105,6 +105,8 @@ private:
     void timerCallback() override;
     void openPresetBrowser();
     void closePresetBrowser();
+    void openTutorial();
+    void closeTutorial();
 
     KickForgeAudioProcessor& processor;
     KickForgeLookAndFeel lnf;
@@ -130,6 +132,7 @@ private:
     juce::TextButton copyABBtn     { "A>B" };
     juce::TextButton triggerBtn    { "HIT KICK [SPACE]" };
     RandomKickButton randomBtn     { "RANDOM" };
+    juce::TextButton guideBtn      { "GUIDE" };
     juce::ComboBox   linkChBox;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> linkChAtt;
@@ -176,8 +179,9 @@ private:
     std::vector<std::unique_ptr<KickForgeKnob>> masterKnobs;
     std::vector<std::unique_ptr<KickForgeKnob>> inlineDuckKnobs;
 
-    // Preset Browser Overlay
+    // Preset Browser & Tutorial Overlays
     std::unique_ptr<KickForgePresetOverlay> presetOverlay;
+    std::unique_ptr<juce::Component>        tutorialOverlay;
 
     // Layout cache rectangles for paint()
     juce::Rectangle<int> masterBox, inlineBox, layerBoxes[4];

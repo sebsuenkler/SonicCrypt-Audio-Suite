@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "../../Assets/SonicCryptLogo.h"
+#include "SonicCryptTutorialOverlay.h"
 
 namespace
 {
@@ -500,6 +501,11 @@ KickForgeAudioProcessorEditor::KickForgeAudioProcessorEditor (KickForgeAudioProc
         });
     };
 
+    guideBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff142630));
+    guideBtn.setColour (juce::TextButton::textColourOffId, kCyan);
+    guideBtn.setTooltip ("Open Interactive Quick-Start Guide & Tutorial");
+    guideBtn.onClick = [this] { openTutorial(); };
+
     for (int i = 1; i <= 8; ++i)
         linkChBox.addItem ("LINK TX: CH " + juce::String (i), i);
     linkChAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "linkChannel", linkChBox);
@@ -512,6 +518,7 @@ KickForgeAudioProcessorEditor::KickForgeAudioProcessorEditor (KickForgeAudioProc
     addAndMakeVisible (copyABBtn);
     addAndMakeVisible (triggerBtn);
     addAndMakeVisible (randomBtn);
+    addAndMakeVisible (guideBtn);
     addAndMakeVisible (linkChBox);
     addAndMakeVisible (scopeDisplay);
 
@@ -667,6 +674,91 @@ void KickForgeAudioProcessorEditor::closePresetBrowser()
     presetBtn.setButtonText (processor.getCurrentPresetName());
 }
 
+void KickForgeAudioProcessorEditor::openTutorial()
+{
+    closePresetBrowser();
+    std::vector<SonicCrypt::TutorialStep> steps = {
+        {
+            "1. QUICK START",
+            "30-Second Kick + Frequency-Tracking Bass Ducking Setup",
+            "KickForge knows the exact instantaneous frequency of every part of your kick and beams it live to KickForge Ducker on your bassline - zero DAW sidechain routing required!",
+            "[TRACK 1: KICKFORGE (MIDI)]  == LIVE FREQ LINK (CH 1) ==>  [TRACK 2: BASS + KICKFORGE DUCKER]\n"
+            "  Sub Root + Pitch Sweep + Click Hz sent every block         Carves ONLY colliding kick frequencies!",
+            {
+                { "STEP 1 - LOAD KICKFORGE",
+                  "Insert KickForge on a MIDI instrument track and program a kick pattern (or press SPACE / HIT KICK to audition). Leave LINK TX on CH 1." },
+                { "STEP 2 - LOAD KICKFORGE DUCKER ON BASS",
+                  "Insert KickForge Ducker on your bass track or bass bus. Keep Source on 'KickForge Link' and RX on CH 1. No DAW sidechain routing needed!" },
+                { "STEP 3 - DIAL YOUR KICK KEY",
+                  "Tune SUB ROOT to match your track key (note readout shows e.g. 49.0 Hz G1), or enable KEYTRACK so MIDI notes automatically pitch the kick." },
+                { "STEP 4 - WATCH IT LOCK LIVE",
+                  "Press Play in your DAW: KickForge Ducker automatically tracks your kick's pitch sweep, sub fundamental, and click frequency with zero latency." }
+            }
+        },
+        {
+            "2. 4 KICK LAYERS",
+            "Modular 4-Layer Kick Synthesis + 4x OS Master Drive",
+            "Shape every stage of the kick independently with dedicated Solo (S) and Mute (M) buttons on each layer.",
+            "LAYER 1: SUB/BODY CORE  +  LAYER 2: PUNCH/MID  +  LAYER 3: CLICK  +  LAYER 4: RUMBLE  -->  4x OS DRIVE & CLIPPER",
+            {
+                { "1. SUB / BODY CORE",
+                  "4 waveforms + 3-point Pitch Envelope (START Hz -> MID Hz -> SUB ROOT) + Attack/Hold/Decay. PHASE (0-360 deg) locks every hit to the exact same start phase." },
+                { "2. PUNCH / MID-BODY",
+                  "Adds chest-hitting 70-480 Hz body with downward pitch bend (BEND OCT), harmonic drive, and fast decay so the kick hits hard on club PA and headphones." },
+                { "3. CLICK / TRANSIENT (6 MODES)",
+                  "Choose Crisp Impulse, Filtered Noise, Analog Rim, Metallic FM, Vinyl Snap, or Hard Techno Tick. Tune FREQ Hz & Q so your attack cuts through dense mixes." },
+                { "4. INDUSTRIAL RUMBLE & 4x OS MASTER",
+                  "BPM-synced dark warehouse rumble (Free, 1/16, 1/8, 1/16D) that auto-ducks against your own kick core (AUTO-DUCK), finished with 4x oversampled Drive & Clipper." }
+            }
+        },
+        {
+            "3. LINK & INLINE DUCK",
+            "Three Ways to Carve Your Bassline",
+            "Choose the workflow that fits your DAW and track layout best - all three use the exact same zero-latency TPT-SVF surgical frequency tracker.",
+            "MODE A: LINK CH 1-8 (Multi-Track)   |   MODE B: INLINE DUCK (Single Bus)   |   MODE C: EXT SIDECHAIN (Any Sample)",
+            {
+                { "MULTI-TRACK LINK (CH 1 - CH 8)",
+                  "Use up to 8 independent link channels in one project (e.g. CH 1 for Main Kick -> Main Bass, CH 2 for Tom/Sub -> Pad). Completely isolated across channels." },
+                { "SINGLE-TRACK INLINE BASS DUCK",
+                  "Want everything in one plugin? Route your bassline audio into KickForge's stereo Audio Input and enable INLINE DUCK in the top-right panel." },
+                { "LIVE OSCILLOSCOPE + SWEEP CURVE",
+                  "Red trace shows your trigger-locked kick waveform. Cyan trace shows the exact pitch sweep from Start Hz down to Sub Root Hz." },
+                { "CONSTANT DAW LATENCY (PDC)",
+                  "KickForge's 4x Polyphase IIR Oversampler runs continuously so your DAW's Plugin Delay Compensation stays rock-solid with zero timing drift." }
+            }
+        },
+        {
+            "4. PRO TIPS & MIDI",
+            "Fast Sound Design, Randomizer & DAW Shortcuts",
+            "Speed up your kick building workflow with built-in auditioning, styled randomization, A/B compare, and right-click MIDI CC mapping.",
+            "SPACE = Audition Kick   |   LEFT-CLICK RANDOM = New Club Kick   |   RIGHT-CLICK ANY KNOB = MIDI CC Learn",
+            {
+                { "RANDOM KICK GENERATOR",
+                  "Left-click RANDOM to roll a musical club kick tuned to a real key and audition it immediately. Right-click RANDOM to pick Hard Techno, Clean Psy, or Snap Only." },
+                { "A / B COMPARE & USER PRESETS",
+                  "Click A or B to compare two kick variations, A>B to copy settings across, and click the Preset Name to browse 20 Factory Presets or save .sckf User Presets." },
+                { "RIGHT-CLICK MIDI CC LEARN",
+                  "Right-click any rotary knob to assign a hardware MIDI controller CC, clear a mapping, or reset the parameter to its default value." },
+                { "PHASE-LOCK TIP FOR PSY & TECHNO",
+                  "Keep PHASE at 0 deg and KEYTRACK off when dialing fixed-key club kicks so every single beat sums identically against rolling 16th basslines." }
+            }
+        }
+    };
+
+    tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
+        "KICKFORGE", kCrimsonGlow, std::move (steps), [this] { closeTutorial(); });
+    addAndMakeVisible (*tutorialOverlay);
+    tutorialOverlay->setBounds (getLocalBounds());
+    tutorialOverlay->toFront (true);
+    tutorialOverlay->grabKeyboardFocus();
+}
+
+void KickForgeAudioProcessorEditor::closeTutorial()
+{
+    tutorialOverlay.reset();
+    grabKeyboardFocus();
+}
+
 void KickForgeAudioProcessorEditor::timerCallback()
 {
     scopeDisplay.updateData();
@@ -697,8 +789,10 @@ void KickForgeAudioProcessorEditor::resized()
     header.removeFromLeft (8);
     triggerBtn.setBounds (header.removeFromLeft (134).reduced (2, 8));
     header.removeFromLeft (4);
-    randomBtn.setBounds  (header.removeFromLeft (78).reduced (2, 10));
-    linkChBox.setBounds  (header.removeFromRight (140).reduced (2, 10));
+    randomBtn.setBounds  (header.removeFromLeft (76).reduced (2, 10));
+    linkChBox.setBounds  (header.removeFromRight (136).reduced (2, 10));
+    header.removeFromRight (4);
+    guideBtn.setBounds   (header.removeFromRight (58).reduced (2, 10));
 
     area.removeFromTop (8);
 
@@ -844,6 +938,8 @@ void KickForgeAudioProcessorEditor::resized()
 
     if (presetOverlay != nullptr)
         presetOverlay->setBounds (getLocalBounds());
+    if (tutorialOverlay != nullptr)
+        tutorialOverlay->setBounds (getLocalBounds());
 }
 
 void KickForgeAudioProcessorEditor::paint (juce::Graphics& g)

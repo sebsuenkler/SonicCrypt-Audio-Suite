@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "../../Assets/SonicCryptLogo.h"
+#include "SonicCryptTutorialOverlay.h"
 
 //==============================================================================
 // CrossoverSpectrumDisplay
@@ -377,9 +378,15 @@ OverpressureAudioProcessorEditor::OverpressureAudioProcessorEditor (Overpressure
         });
     };
 
+    guideBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff142630));
+    guideBtn.setColour (juce::TextButton::textColourOffId, OverpressureLookAndFeel::kCyberCyan);
+    guideBtn.setTooltip ("Open Interactive Quick-Start Guide & Tutorial");
+    guideBtn.onClick = [this]() { openTutorial(); };
+
     for (auto* b : { &prevPresetBtn, &presetBtn, &nextPresetBtn, &abBtn, &copyAbBtn, &autoGainBtn, &osBtn })
         addAndMakeVisible (*b);
     addAndMakeVisible (randomBtn);
+    addAndMakeVisible (guideBtn);
 
     inKnob  = makeKnob ("in_gain",    "IN",  OverpressureLookAndFeel::kCyberAmber, " dB");
     mixKnob = makeKnob ("global_mix", "MIX", OverpressureLookAndFeel::kCyberCyan);
@@ -487,6 +494,89 @@ OverpressureAudioProcessorEditor::~OverpressureAudioProcessorEditor()
 {
     stopTimer();
     setLookAndFeel (nullptr);
+}
+
+void OverpressureAudioProcessorEditor::openTutorial()
+{
+    presetOverlay.reset();
+    std::vector<SonicCrypt::TutorialStep> steps = {
+        {
+            "1. 4-BAND SPLIT",
+            "Phase-Coherent 4-Band Parallel Multiband Distortion",
+            "Distort Lows, Low-Mids, Mids, and Highs with completely different algorithms and independent parallel Dry/Wet mixes - with flat LR4 summation.",
+            "INPUT --> [4x/8x POLYPHASE OS] --> [LR4 4-BAND SPLIT] --> 4x (ALGO + PARALLEL MIX) --> [5-MOD RACK] --> AUTO-GAIN",
+            {
+                { "DRAG CROSSOVERS ON THE SPECTRUM",
+                  "Click and drag the 3 glowing amber vertical handles directly on the live FFT spectrum to place your Low, Low-Mid, Mid, and High crossover splits." },
+                { "20 ALGORITHMS PER BAND",
+                  "Pick any of 20 distortion algorithms independently per band - e.g. Analog Tape on Lows, Schranz Grind on Low-Mids, Wavefolder on Mids, Exciter on Highs." },
+                { "PARALLEL MIX PER BAND",
+                  "Dial each band's MIX knob (0-100%) to blend crushed harmonic aggression underneath your clean punch without losing drum transient definition." },
+                { "MONO-MAKER ON LOWS (BAND 1)",
+                  "Keep MONO/W at 0.00 on LOWS to lock sub-bass dead-center in mono for club sound systems while widening Mids and Highs above 1.00." }
+            }
+        },
+        {
+            "2. OS & AUTO-GAIN",
+            "Alias-Free 4x/8x Oversampling & Musical Auto-Gain",
+            "Push extreme Wavefolder, Schranz, or Bitcrush algorithms hard without digital aliasing or volume jumps.",
+            "FIXED 4x OS (Default) / 8x HQ   |   SILENCE-GATED DUAL-RMS AUTO-GAIN (Live AG dB Readout)",
+            {
+                { "FIXED 4x POLYPHASE OS (+ 8x HQ)",
+                  "Runs 4x Polyphase IIR Oversampling by default around the full 4-band stage. Click '4x OS' to engage '8x HQ' for ultra-clean extreme folding/clipping." },
+                { "TWO-STAGE STUDIO AUTO-GAIN",
+                  "Combines analytical drive compensation with silence-gated Dual-RMS loudness matching (ON by default) so cranking Drive lets you judge tone, not volume." },
+                { "LATENCY-COMPENSATED DRY PATH",
+                  "Reports exact oversampling latency to your DAW and aligns the global MIX dry path so parallel blending stays 100% phase-coherent." },
+                { "SOLO / MUTE / BYPASS PER BAND",
+                  "Use S (Solo), M (Mute), and BYP on each band header to audition individual frequency bands while dialing your distortion." }
+            }
+        },
+        {
+            "3. 5-MODULE RACK",
+            "Integrated Drum & Bus Finish Rack",
+            "Switch between the 5 bottom tabs to sculpt, punch, glue, and safely ceiling-limit your distorted signal in one plugin.",
+            "1. EXCITER (Pre/Post)  ->  2. 6-BAND EQ  ->  3. TRANSIENT SHAPER  ->  4. GLUE COMP  ->  5. CLIP & SAFETY LIMIT",
+            {
+                { "1. HARMONIC EXCITER & 2. 6-BAND EQ",
+                  "Add sizzling top-end air either PRE or POST distortion with the Exciter, and shape tonal balance + Sub HPF with the 6-Band EQ." },
+                { "3. TRANSIENT SHAPER",
+                  "Boost ATTACK to restore snappy drum punch after heavy saturation, or pull down SUSTAIN to tighten booming warehouse kicks and loops." },
+                { "4. GLUE COMPRESSOR",
+                  "Bus-style compression with Threshold, Ratio, Attack, Release, and Parallel MIX (live COMP GR readout shown in the bottom-right corner)." },
+                { "5. CLIPPER & TRUE-PEAK LIMITER",
+                  "Choose Soft or Hard Clip for extra loudness density, backed by a transparent True-Peak Safety Limiter (live LIM GR readout)." }
+            }
+        },
+        {
+            "4. RANDOM & TIPS",
+            "Unexpected Alchemy Randomizer, A/B & MIDI Learn",
+            "Spark instant inspiration with smart multiband randomization, A/B slot comparison, and full MIDI CC control.",
+            "LEFT-CLICK RANDOM = All Alchemy   |   RIGHT-CLICK RANDOM = Mode Menu   |   RIGHT-CLICK KNOB = MIDI Learn",
+            {
+                { "CREATIVE RANDOMIZER (LEFT & RIGHT CLICK)",
+                  "Left-click RANDOM to assign 4 different algorithms across bands + surprise rack settings (Safety Limiter stays ON!). Right-click for Bands-Only, Rack-Only, or EXTREME CHAOS." },
+                { "23 FACTORY PRESETS & .SCOVP LIBRARY",
+                  "Click the Preset Name to search by category, star favorites, or save your favorite Random Alchemy rolls as .scovp User Presets." },
+                { "A / B COMPARE",
+                  "Toggle A/B to audition two completely different multiband chains side-by-side, and click A>B to copy your active slot to the other." },
+                { "RIGHT-CLICK MIDI CC LEARN",
+                  "Right-click any knob to map it to a MIDI hardware controller CC in real time or clear an existing CC assignment." }
+            }
+        }
+    };
+
+    tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
+        "OVERPRESSURE", OverpressureLookAndFeel::kCrimsonGlow, std::move (steps), [this]() { closeTutorial(); });
+    addAndMakeVisible (*tutorialOverlay);
+    tutorialOverlay->setBounds (getLocalBounds());
+    tutorialOverlay->toFront (true);
+    tutorialOverlay->grabKeyboardFocus();
+}
+
+void OverpressureAudioProcessorEditor::closeTutorial()
+{
+    tutorialOverlay.reset();
 }
 
 void OverpressureAudioProcessorEditor::updateRackVisibility()
@@ -631,8 +721,9 @@ void OverpressureAudioProcessorEditor::resized()
     abBtn.setBounds         (hx, 16, 58, 28); hx += 62;
     copyAbBtn.setBounds     (hx, 16, 44, 28); hx += 54;
     osBtn.setBounds         (hx, 16, 80, 28); hx += 86;
-    autoGainBtn.setBounds   (hx, 11, 90, 26); hx += 98;
-    randomBtn.setBounds     (hx, 16, 82, 28);
+    autoGainBtn.setBounds   (hx, 11, 90, 26); hx += 96;
+    randomBtn.setBounds     (hx, 16, 76, 28); hx += 80;
+    guideBtn.setBounds      (hx, 16, 56, 28);
 
     auto placeMiniKnob = [] (KnobItem& k, int x, int y, int w, int h)
     {
@@ -717,4 +808,5 @@ void OverpressureAudioProcessorEditor::resized()
     layoutRackRow ({ &clipDrv, &limCeil }, 162);
 
     if (presetOverlay) presetOverlay->setBounds (getLocalBounds());
+    if (tutorialOverlay) tutorialOverlay->setBounds (getLocalBounds());
 }

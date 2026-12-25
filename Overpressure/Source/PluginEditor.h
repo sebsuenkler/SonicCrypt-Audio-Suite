@@ -193,6 +193,8 @@ public:
 private:
     void timerCallback() override;
     void updateRackVisibility();
+    void openTutorial();
+    void closeTutorial();
 
     struct KnobItem
     {
@@ -222,6 +224,7 @@ private:
     juce::TextButton abBtn { "A/B: A" }, copyAbBtn { "A>B" };
     juce::TextButton autoGainBtn { "AUTO GAIN" }, osBtn { "4x OS" };
     RandomButton     randomBtn { "RANDOM" };
+    juce::TextButton guideBtn  { "GUIDE" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAtt, osAtt;
     KnobItem inKnob, mixKnob, outKnob;
 
@@ -264,6 +267,7 @@ private:
     KnobItem clipDrv, limCeil;
 
     std::unique_ptr<OvpPresetOverlay> presetOverlay;
+    std::unique_ptr<juce::Component>  tutorialOverlay;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OverpressureAudioProcessorEditor)
 };

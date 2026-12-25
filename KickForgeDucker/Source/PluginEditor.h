@@ -106,6 +106,8 @@ private:
     void timerCallback() override;
     void openPresetBrowser();
     void closePresetBrowser();
+    void openTutorial();
+    void closeTutorial();
 
     KickForgeDuckerAudioProcessor& processor;
     DuckerLookAndFeel lnf;
@@ -117,6 +119,7 @@ private:
     juce::TextButton   slotABtn      { "A" };
     juce::TextButton   slotBBtn      { "B" };
     juce::TextButton   copyABBtn     { "A>B" };
+    juce::TextButton   guideBtn      { "GUIDE" };
     juce::ComboBox     sourceModeBox;
     juce::ComboBox     linkChBox;
     juce::ToggleButton deltaBtn      { "LISTEN DELTA" };
@@ -134,6 +137,7 @@ private:
     std::vector<std::unique_ptr<DuckerKnob>> masterKnobs;
 
     std::unique_ptr<DuckerPresetOverlay> presetOverlay;
+    std::unique_ptr<juce::Component>     tutorialOverlay;
     juce::Rectangle<int> cardBoxes[4], meterBox;
     float smoothedGr = 0.0f;
     float smoothedIn = 0.0f;

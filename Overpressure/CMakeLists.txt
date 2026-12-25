@@ -60,6 +60,11 @@ target_sources(Overpressure
         Source/OverpressurePresets.h
 )
 
+target_include_directories(Overpressure
+    PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/../Shared"
+)
+
 target_compile_definitions(Overpressure
     PUBLIC
         JUCE_WEB_BROWSER=0

@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "../../Assets/SonicCryptLogo.h"
+#include "SonicCryptTutorialOverlay.h"
 
 namespace
 {
@@ -540,12 +541,18 @@ KickForgeDuckerAudioProcessorEditor::KickForgeDuckerAudioProcessorEditor (KickFo
     deltaAtt      = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>   (processor.apvts, "listenDelta", deltaBtn);
     activeAtt     = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>   (processor.apvts, "enabled", activeBtn);
 
+    guideBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff142630));
+    guideBtn.setColour (juce::TextButton::textColourOffId, kCyan);
+    guideBtn.setTooltip ("Open Interactive Quick-Start Guide & Tutorial");
+    guideBtn.onClick = [this] { openTutorial(); };
+
     addAndMakeVisible (prevPresetBtn);
     addAndMakeVisible (presetBtn);
     addAndMakeVisible (nextPresetBtn);
     addAndMakeVisible (slotABtn);
     addAndMakeVisible (slotBBtn);
     addAndMakeVisible (copyABBtn);
+    addAndMakeVisible (guideBtn);
     addAndMakeVisible (sourceModeBox);
     addAndMakeVisible (linkChBox);
     addAndMakeVisible (deltaBtn);
@@ -600,6 +607,90 @@ void KickForgeDuckerAudioProcessorEditor::closePresetBrowser()
     presetBtn.setButtonText (processor.getCurrentPresetName());
 }
 
+void KickForgeDuckerAudioProcessorEditor::openTutorial()
+{
+    closePresetBrowser();
+    std::vector<SonicCrypt::TutorialStep> steps = {
+        {
+            "1. QUICK START",
+            "Zero-Routing Surgical Bass Ducking with KickForge",
+            "Unlike ordinary sidechain compressors that crush your whole bassline, KickForge Ducker carves ONLY the exact frequencies your kick is playing at every millisecond.",
+            "[KICKFORGE (CH 1)]  == LIVE TELEMETRY (ZERO ROUTING) ==>  [BASS TRACK -> KICKFORGE DUCKER (RX: CH 1)]\n"
+            "  31 dB cut on colliding kick sweep/sub  |  Upper bass harmonics stay 100% untouched!",
+            {
+                { "STEP 1 - INSERT ON YOUR BASS",
+                  "Place KickForge Ducker on your Bass track, Synth Bass bus, or Sub track. Keep the top selector on 'KickForge Link' and 'RX: CH 1'." },
+                { "STEP 2 - PLAY KICKFORGE",
+                  "Run KickForge on your Kick track set to 'LINK TX: CH 1'. The top bar turns green: KICKFORGE LINKED [LIVE] CH 1 TELEMETRY." },
+                { "STEP 3 - WATCH THE RED NOTCH",
+                  "In the spectrum display, cyan is your live bassline and the glowing red curve shows the surgical 3-band EQ notch moving dynamically with each kick hit." },
+                { "ZERO LATENCY & PHASE SAFE",
+                  "Powered by unconditionally stable Cytomic TPT-SVF Bell filters - zero latency, zero zipper noise even during extreme 1500 Hz -> 45 Hz pitch sweeps." }
+            }
+        },
+        {
+            "2. 3 SURGICAL BANDS",
+            "Control Every Frequency Zone Independently",
+            "Dial exact attenuation depth (0 to 36 dB) and filter width (Q) for each of the three tracked kick components.",
+            "1. CORE SWEEP TRACKER (Red)   +   2. SUB ANCHOR GUARD (Amber)   +   3. CLICK CLARITY DIP (Cyan)",
+            {
+                { "1. CORE SWEEP TRACKER",
+                  "Follows KickForge's live downward pitch envelope in real time. Higher Q = narrower laser-surgical notch; lower Q = wider smooth carve." },
+                { "2. SUB ANCHOR GUARD",
+                  "Locks onto the kick's fundamental sub note (e.g. 49 Hz) to stop low-end phase cancellation and club mud without thinning out the bass mids." },
+                { "3. CLICK CLARITY DIP",
+                  "Opens a fast micro-notch around the kick's Click frequency (e.g. 3-5 kHz) so the beater transient cuts effortlessly through distorted saw basses." },
+                { "BROADBAND BLEND (BB BLEND)",
+                  "Keep at 0.00 for pure surgical frequency carving with zero pumping, or raise BB BLEND (0.15-0.65) to blend in classic rhythmic sidechain volume ducking." }
+            }
+        },
+        {
+            "3. EXT SC & DELTA",
+            "Use With ANY Kick Sample & Audit What You Carve",
+            "KickForge Ducker also works universally with audio drum loops or third-party kick synths, plus lets you solo the exact carved frequencies.",
+            "SWITCH MODE: [KickForge Link] <--> [Ext Sidechain]    |    AUDIT BUTTON: [LISTEN DELTA]",
+            {
+                { "EXTERNAL DAW SIDECHAIN MODE",
+                  "Switch top-right mode to 'Ext Sidechain' and route any kick track to the plugin's Sidechain input. The built-in pitch + 3-band tracker follows it live!" },
+                { "LISTEN DELTA (SOLO CARVE)",
+                  "Click LISTEN DELTA in the header to hear ONLY the exact bass frequencies being removed (Dry minus Wet). Ideal for dialing Q, Depth, and Release with precision." },
+                { "ATTACK, RELEASE & SENSITIVITY",
+                  "Fast Attack (0.5-1.5 ms) catches sharp transients; tight Release (35-75 ms) keeps 16th-note psy/techno bass rolling; Sensitivity scales trigger response." },
+                { "FREQ TRIM (-25% .. +25%)",
+                  "Fine-tunes all three tracked notch centers slightly higher or lower to match bass harmonics or compensate for external kick pitch detection." }
+            }
+        },
+        {
+            "4. PRESETS & PRO TIPS",
+            "Presets, A/B Comparison & MIDI CC Learn",
+            "Start from 11 genre-tuned factory presets (Surgical, Techno, Psytrance, EBM, External SC) and customize for your mix.",
+            "PRESET BROWSER (.sckd)   |   A / B / A>B COMPARE   |   RIGHT-CLICK ANY KNOB = MIDI CC LEARN",
+            {
+                { "PRESET LOADING KEEPS YOUR CHANNEL",
+                  "Switching presets automatically preserves your RX Link Channel (CH 1-8) so your routing never breaks while auditioning ducking styles." },
+                { "SUB-ONLY PHASE GUARD TRICK",
+                  "Try the 'Sub-Only Phase Guard' preset on rolling darkwave/EBM basslines: it carves 28 dB strictly at the sub root while leaving mid/high grit untouched." },
+                { "MULTI-GROUP ROUTING (CH 1-8)",
+                  "Run multiple KickForge + Ducker pairs simultaneously on separate channels (e.g. CH 1 Kick -> Sub Bass, CH 2 Snare/Perc -> Leads)." },
+                { "MIDI CC LEARN & RESET",
+                  "Right-click any knob for MIDI CC Learn, clear mapping, or double-click / right-click to reset to default." }
+            }
+        }
+    };
+
+    tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
+        "KICKFORGE DUCKER", kCyan, std::move (steps), [this] { closeTutorial(); });
+    addAndMakeVisible (*tutorialOverlay);
+    tutorialOverlay->setBounds (getLocalBounds());
+    tutorialOverlay->toFront (true);
+    tutorialOverlay->grabKeyboardFocus();
+}
+
+void KickForgeDuckerAudioProcessorEditor::closeTutorial()
+{
+    tutorialOverlay.reset();
+}
+
 void KickForgeDuckerAudioProcessorEditor::timerCallback()
 {
     spectrumDisplay.updateData();
@@ -629,6 +720,8 @@ void KickForgeDuckerAudioProcessorEditor::resized()
     slotABtn.setBounds  (header.removeFromLeft (26).reduced (1, 10));
     slotBBtn.setBounds  (header.removeFromLeft (26).reduced (1, 10));
     copyABBtn.setBounds (header.removeFromLeft (44).reduced (1, 10));
+    header.removeFromLeft (6);
+    guideBtn.setBounds  (header.removeFromLeft (56).reduced (2, 10));
 
     activeBtn.setBounds     (header.removeFromRight (64).reduced (2, 10));
     deltaBtn.setBounds      (header.removeFromRight (96).reduced (2, 10));
@@ -674,6 +767,8 @@ void KickForgeDuckerAudioProcessorEditor::resized()
 
     if (presetOverlay != nullptr)
         presetOverlay->setBounds (getLocalBounds());
+    if (tutorialOverlay != nullptr)
+        tutorialOverlay->setBounds (getLocalBounds());
 }
 
 void KickForgeDuckerAudioProcessorEditor::paint (juce::Graphics& g)
