@@ -270,7 +270,7 @@ private:
                             const juce::String& filePath, const juce::String& displayName)
     {
         // Limit single sample length to 45 seconds to keep memory & loading snappy
-        const int maxSamples = static_cast<int> (juce::jmin<juce::int64> (reader.lengthInSamples,
+        const int maxSamples = static_cast<int> (std::min<juce::int64> (reader.lengthInSamples,
                                                  static_cast<juce::int64> (reader.sampleRate * 45.0)));
         if (maxSamples <= 16)
             return false;

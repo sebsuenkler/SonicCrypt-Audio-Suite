@@ -192,8 +192,8 @@ public:
         if (reader == nullptr || reader->lengthInSamples < 32)
             return false;
 
-        const int maxSamples = static_cast<int> (juce::jmin<juce::int64> (reader->lengthInSamples, 44100 * 12));
-        juce::AudioBuffer<float> buf (static_cast<int> (juce::jmax<unsigned int> (1u, reader->numChannels)), maxSamples);
+        const int maxSamples = static_cast<int> (std::min<juce::int64> (reader->lengthInSamples, 44100 * 12));
+        juce::AudioBuffer<float> buf (static_cast<int> (std::max<unsigned int> (1u, reader->numChannels)), maxSamples);
         reader->read (&buf, 0, maxSamples, 0, true, true);
 
         // Downmix to mono vector
