@@ -211,8 +211,17 @@ public:
 
     static juce::File getSharedFile()
     {
+       #if JUCE_MAC
+        // On macOS JUCE's temp directory contains the name of the plugin binary,
+        // so KickForge and KickForge Ducker would each open their own file
+        auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+                       .getChildFile ("Caches").getChildFile ("SonicCrypt");
+        dir.createDirectory();
+        return dir.getChildFile ("SonicCrypt_KickLink_v1.shm");
+       #else
         return juce::File::getSpecialLocation (juce::File::tempDirectory)
             .getChildFile ("SonicCrypt_KickLink_v1.shm");
+       #endif
     }
 
     static int64_t nowMs() noexcept
