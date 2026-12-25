@@ -33,6 +33,8 @@ struct SampleAsset
         double wrapped = std::fmod (pos, static_cast<double> (len));
         if (wrapped < 0.0)
             wrapped += static_cast<double> (len);
+        if (! (wrapped < static_cast<double> (len)))
+            wrapped = 0.0; // a tiny negative position rounds up to the full length, one past the end
 
         const int i0 = static_cast<int> (wrapped);
         const int i1 = (i0 + 1) % len;

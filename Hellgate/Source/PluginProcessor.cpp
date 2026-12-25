@@ -693,9 +693,13 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
                 stepFrac = (inPair - split) / (2.0 - split);
             }
 
-            if (stepIdx != lastSeqStep) // also when a coarser SEQ DIV moves the step index back
+            // Turning SWING up can move the index back by one, that must not start the note a second time.
+            // A coarser SEQ DIV moves it back as well, and there it is a new step.
+            const bool swingOnly = stepIdx == lastSeqStep - 1 && juce::exactlyEqual (seqStepBeats, lastSeqStepBeats);
+            if (stepIdx != lastSeqStep && ! swingOnly)
             {
                 lastSeqStep = stepIdx;
+                lastSeqStepBeats = seqStepBeats;
                 if (activeSeqNote >= 0) { triggerSynthNoteOff (activeSeqNote); activeSeqNote = -1; }
 
                 const int st16 = static_cast<int> (stepIdx % seqSteps);

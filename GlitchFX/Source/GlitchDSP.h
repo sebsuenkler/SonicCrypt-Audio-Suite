@@ -930,6 +930,8 @@ private:
         double wrapped = std::fmod (readPos, static_cast<double> (maxBufferSamples));
         if (wrapped < 0.0)
             wrapped += static_cast<double> (maxBufferSamples);
+        if (! (wrapped < static_cast<double> (maxBufferSamples)))
+            wrapped = 0.0; // a tiny negative position rounds up to the full length, one past the end
 
         const int idx0 = static_cast<int> (wrapped);
         const int idx1 = (idx0 + 1) % maxBufferSamples;
@@ -948,6 +950,8 @@ private:
         double wrapped = std::fmod (readPos, static_cast<double> (maxCombSamples));
         if (wrapped < 0.0)
             wrapped += static_cast<double> (maxCombSamples);
+        if (! (wrapped < static_cast<double> (maxCombSamples)))
+            wrapped = 0.0; // a tiny negative position rounds up to the full length, one past the end
 
         const int idx0 = static_cast<int> (wrapped);
         const int idx1 = (idx0 + 1) % maxCombSamples;

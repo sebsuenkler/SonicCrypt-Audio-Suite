@@ -161,6 +161,7 @@ private:
     double glitchPpqAccum = 0.0;
     double duckPpqAccum = 0.0;
     int64_t lastSeqStep = -1, lastDrumStep = -1;
+    double lastSeqStepBeats = 0.0;
     uint64_t samplesSinceLastNoteOn = 1000000;
     int activeSeqNote = -1, arpIndex = 0;
     int lastNoteMode = -1; // Kit / Seq+Arp / Chord routing the sounding notes were started with

@@ -655,6 +655,8 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
 
             absoluteStep = static_cast<juce::int64> (pairIndex) * 2 + pairOffsetStep;
             stepIndex = static_cast<int> (absoluteStep % p.numActiveSteps);
+            if (currentPpq < 0.0)
+                absoluteStep = -2; // host count-in: step 1 has to start as a new step at position 0
             stepLengthSamples = stepDurationSamples * (pairOffsetStep == 0 ? swingSplit : (2.0 - swingSplit));
 
             heldStepIndex = stepIndex;
