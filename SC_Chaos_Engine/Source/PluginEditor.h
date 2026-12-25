@@ -201,6 +201,10 @@ private:
     juce::TextButton savePresetButton{ "SAVE NEW" }, refreshButton{ "REFRESH" };
 
     juce::ImageButton logoButton; juce::TextButton copyrightBtn{ "copyright" };
+    juce::TextButton guideBtn{ "GUIDE / TUTORIAL" };
+    std::unique_ptr<juce::Component> tutorialOverlay;
+    void openTutorial();
+    void closeTutorial();
 
     // ORB BUTTON REPLACES TEXT BUTTON
     ChaosPulseButton chaosButton;

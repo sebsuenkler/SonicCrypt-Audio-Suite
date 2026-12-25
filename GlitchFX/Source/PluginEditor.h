@@ -289,10 +289,14 @@ private:
     juce::TextButton   randomBtn     { "RND ALL" };
     juce::TextButton   clearBtn      { "CLR" };
     juce::ToggleButton testLoopBtn   { "TEST" };
+    juce::TextButton   guideBtn      { "GUIDE" };
     juce::ComboBox     zoomBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> seqEnableAttach;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::Array<juce::File> userPresetFiles;
+    std::unique_ptr<juce::Component> tutorialOverlay;
+    void openTutorial();
+    void closeTutorial();
 
     // Inspector Tabs (12 Lanes) & Per-Effect Parameter Randomizer
     std::array<juce::TextButton, Antigravity::kNumLanes> laneTabButtons;

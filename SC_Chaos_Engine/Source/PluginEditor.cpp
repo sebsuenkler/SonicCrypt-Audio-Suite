@@ -22,6 +22,7 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SonicCryptTutorialOverlay.h"
 
 SonicCryptChaosAudioProcessorEditor::SonicCryptChaosAudioProcessorEditor(SonicCryptChaosAudioProcessor& p)
     : AudioProcessorEditor(&p), audioProcessor(p)
@@ -39,6 +40,11 @@ SonicCryptChaosAudioProcessorEditor::SonicCryptChaosAudioProcessorEditor(SonicCr
     addAndMakeVisible(copyrightBtn); copyrightBtn.setButtonText(juce::CharPointer_UTF8("\xc2\xa9 2025 SonicCrypt"));
     copyrightBtn.setColour(juce::TextButton::buttonColourId, juce::Colours::transparentBlack); copyrightBtn.setColour(juce::TextButton::textColourOffId, juce::Colours::grey.withAlpha(0.6f));
     copyrightBtn.onClick = [this] { aboutOverlay.setVisible(true); aboutOverlay.toFront(true); };
+
+    guideBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff122830));
+    guideBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff3ad8ff));
+    guideBtn.onClick = [this] { openTutorial(); };
+    addAndMakeVisible(guideBtn);
 
     addAndMakeVisible(presetGroup); presetGroup.setColour(juce::GroupComponent::outlineColourId, juce::Colours::darkgrey); presetGroup.setColour(juce::GroupComponent::textColourId, juce::Colours::white);
     addAndMakeVisible(presetListBox); presetListBox.setRowHeight(25); presetListBox.setColour(juce::ListBox::backgroundColourId, juce::Colours::black.withAlpha(0.3f));
@@ -146,8 +152,9 @@ void SonicCryptChaosAudioProcessorEditor::resized() {
     // --- SIDEBAR (LEFT) ---
     logoButton.setBounds(margin + 5 * s, margin + 5 * s, sidebarW - 10 * s, 60 * s);
     copyrightBtn.setBounds(margin + 5 * s, margin + 70 * s, sidebarW - 10 * s, 20 * s);
+    guideBtn.setBounds(margin + 5 * s, margin + 94 * s, sidebarW - 10 * s, 24 * s);
 
-    int presetsY = 110 * s;
+    int presetsY = 132 * s;
     presetGroup.setBounds(margin, presetsY, sidebarW, getHeight() - presetsY - 50 * s);
     presetListBox.setBounds(margin + 5 * s, presetsY + 20 * s, sidebarW - 10 * s, presetGroup.getHeight() - 30 * s);
 
@@ -202,6 +209,90 @@ void SonicCryptChaosAudioProcessorEditor::resized() {
     lk(reverbSlider, reverbLabel, 3); lk(delaySlider, delayLabel, 4);
 
     overlay.setBounds(getLocalBounds()); aboutOverlay.setBounds(getLocalBounds());
+    if (tutorialOverlay != nullptr) tutorialOverlay->setBounds(getLocalBounds());
+}
+
+void SonicCryptChaosAudioProcessorEditor::openTutorial()
+{
+    aboutOverlay.setVisible(false);
+    std::vector<SonicCrypt::TutorialStep> steps = {
+        {
+            "1. QUICK START",
+            "SC Chaos Engine - Industrial Noise & Texture Generator",
+            "Turn any folder of audio samples into unpredictable industrial drones, rhythmic noise loops, and harsh percussion hits with a single click.",
+            "[LOAD SAMPLE FOLDER]  -->  [PICK MODE]  -->  [HIT GENERATE CHAOS ORB]  -->  [SCULPT LFO & FX]",
+            {
+                { "STEP 1 - LOAD A SAMPLE FOLDER",
+                  "Click LOAD FOLDER in the top bar and pick any directory containing WAV/AIFF/FLAC/MP3 audio files. Chaos Engine indexes your folder automatically." },
+                { "STEP 2 - HIT THE GENERATE CHAOS ORB",
+                  "Click the central glowing GENERATE CHAOS orb to slice, layer, pitch, and mutate random samples from your folder into a brand-new industrial patch." },
+                { "STEP 3 - PLAY MIDI NOTES",
+                  "Trigger your chaos engine via MIDI notes in your DAW (or use it as a rhythmic industrial texture generator synchronized to your song)." },
+                { "STEP 4 - SAVE YOUR FAVORITE ROLLS",
+                  "Found an insane sound? Click SAVE NEW in the left sidebar to store your preset permanently and recall it anytime from the PRESETS list." }
+            }
+        },
+        {
+            "2. MODES & RHYTHM",
+            "Switch Between Chaos Synthesis Modes & Synced Rates",
+            "Choose the generation style on the left of the central orb to match drones, glitchy industrial grooves, or brutal impacts.",
+            "TYPE / MODE SELECTOR (Left of Orb)   +   SYNCED RHYTHM RATE (Active in Rhythmic Mode)",
+            {
+                { "MODE SELECTOR",
+                  "Switches how the Chaos Engine slices, triggers, and loops your sample pool - from continuous ambient noise beds to locked rhythmic industrial patterns." },
+                { "RHYTHM RATE SELECTOR",
+                  "When Rhythmic Mode is active, sets the tempo-synced division for retriggering and slicing your chaos grains tightly against your DAW's BPM." },
+                { "REACTIVE CHAOS PULSE ORB",
+                  "The central orb pulses live with your audio output energy - click it anytime to roll a completely fresh mutation." },
+                { "INSTANT LAYER MUTATION",
+                  "Combine different sample folders (metal clanks, vocals, drum hits, field recordings) for endlessly unique industrial sound design." }
+            }
+        },
+        {
+            "3. DRIFT LFO & FX",
+            "Animate & Crush Your Sound with LFO + 5 Master FX",
+            "Dial in slow organic movement with the Drift LFO and push grit, tone, and space with the bottom 5-knob FX strip.",
+            "[CHAOS CORE]  -->  [DRIFT LFO]  -->  [DIRT] -> [CUTOFF + RES] -> [SPACE] -> [ECHO]",
+            {
+                { "DRIFT LFO PANEL (RIGHT OF ORB)",
+                  "Toggle Active to modulate your patch continuously. Adjust DEPTH and RATE to create eerie breathing textures or frantic industrial wobbles." },
+                { "DIRT, CUTOFF & RES",
+                  "Crank DIRT for aggressive saturation and sculpt the frequency spectrum with resonant CUTOFF and RES sweeps." },
+                { "SPACE & ECHO",
+                  "Blend cavernous metallic SPACE (reverb) and rhythmic ECHO (delay) to turn dry noise hits into huge dark warehouse atmospheres." },
+                { "REAL-TIME DAW AUTOMATION",
+                  "All sliders and selectors are exposed to your DAW for full parameter automation across builds, drops, and transitions." }
+            }
+        },
+        {
+            "4. PRESETS & TIPS",
+            "Preset Library, Resizable UI & Sound Design Tricks",
+            "Keep your best chaotic discoveries organized in the left sidebar.",
+            "SIDEBAR: PRESETS LIST | SAVE NEW | REFRESH   |   CORNER DRAG = RESIZABLE UI",
+            {
+                { "SAVE NEW & REFRESH",
+                  "Click SAVE NEW at the bottom of the left sidebar to save the current state; click REFRESH if you add preset files manually on disk." },
+                { "TRY NON-MUSICAL SAMPLE FOLDERS",
+                  "Point LOAD FOLDER at foley, machinery recordings, distorted drums, or vocal chops for truly unexpected dark industrial textures." },
+                { "PAIR WITH OVERPRESSURE OR GLITCHFX",
+                  "Run SC Chaos Engine into Overpressure (4-band multiband distortion) or GlitchFX (12-lane glitch sequencer) for massive aggressive soundscapes." },
+                { "RESIZABLE INTERFACE",
+                  "Drag the bottom-right window corner to resize the plugin - your preferred window size is automatically saved with your project." }
+            }
+        }
+    };
+
+    tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
+        "SC CHAOS ENGINE", juce::Colour (0xff00b8cc), std::move (steps), [this] { closeTutorial(); });
+    addAndMakeVisible (*tutorialOverlay);
+    tutorialOverlay->setBounds (getLocalBounds());
+    tutorialOverlay->toFront (true);
+    tutorialOverlay->grabKeyboardFocus();
+}
+
+void SonicCryptChaosAudioProcessorEditor::closeTutorial()
+{
+    tutorialOverlay.reset();
 }
 
 void SonicCryptChaosAudioProcessorEditor::timerCallback() {

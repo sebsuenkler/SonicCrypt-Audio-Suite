@@ -218,7 +218,11 @@ private:
 
     juce::ImageButton logoButton{ "link" };
     juce::TextButton copyrightBtn{ "copyright" };
+    juce::TextButton guideBtn{ "GUIDE / TUTORIAL" };
     AboutOverlay aboutOverlay;
+    std::unique_ptr<juce::Component> tutorialOverlay;
+    void openTutorial();
+    void closeTutorial();
 
     int currentLayerIndex = 0;
     juce::TextButton layerBtnA{ "LAYER A" };

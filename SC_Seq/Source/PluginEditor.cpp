@@ -22,6 +22,7 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SonicCryptTutorialOverlay.h"
 
 static const int BASE_WIDTH = 1150;
 static const int BASE_HEIGHT = 650;
@@ -175,6 +176,11 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
     swingLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.swingLocked = swingLock.getToggleState(); };
 
     addAndMakeVisible(aboutOverlay); aboutOverlay.setVisible(false);
+
+    guideBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff122830));
+    guideBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff3ad8ff));
+    guideBtn.onClick = [this] { openTutorial(); };
+    addAndMakeVisible(guideBtn);
     updateUIFromData(); 
     startTimerHz(30);
     constructorFinished = true;
@@ -265,7 +271,9 @@ void NewProjectAudioProcessorEditor::resized()
 
     logoButton.setBounds(sidebar.removeFromTop((int)(70 * scale)));
     copyrightBtn.setBounds(sidebar.removeFromTop((int)(25 * scale)));
-    sidebar.removeFromTop(20);
+    sidebar.removeFromTop((int)(4 * scale));
+    guideBtn.setBounds(sidebar.removeFromTop((int)(26 * scale)));
+    sidebar.removeFromTop((int)(10 * scale));
 
     presetGroup.setBounds(sidebar);
     auto listArea = sidebar.reduced(10, 25);
@@ -356,6 +364,90 @@ void NewProjectAudioProcessorEditor::resized()
     midiDragBtn.setBounds(genCont.reduced(2));
 
     aboutOverlay.setBounds(getLocalBounds());
+    if (tutorialOverlay != nullptr) tutorialOverlay->setBounds(getLocalBounds());
+}
+
+void NewProjectAudioProcessorEditor::openTutorial()
+{
+    aboutOverlay.setVisible(false);
+    std::vector<SonicCrypt::TutorialStep> steps = {
+        {
+            "1. QUICK START",
+            "SC Seq - 3-Layer Poly-Rhythmic MIDI Sequencer",
+            "Create evolving poly-rhythmic arps, basslines, and industrial sequences across 3 independent layers (A, B, C) and drag MIDI straight into your DAW!",
+            "[LAYER A + LAYER B + LAYER C]  -->  [LIVE MIDI OUT TO ANY SYNTH]  OR  [DRAG & DROP MIDI CLIP TO DAW]",
+            {
+                { "STEP 1 - ROUTE MIDI TO A SYNTH",
+                  "Place SC Seq on a MIDI track and route its MIDI output to Hellgate, Noctilith, KickForge, or any synth - or use the MIDI Drag button to export clips." },
+                { "STEP 2 - GENERATE INSTANT PATTERNS",
+                  "Click GEN ALL to generate fresh synchronized patterns across all 3 layers, or GEN A / B / C to randomize only the currently selected layer." },
+                { "STEP 3 - SWITCH BETWEEN LAYERS A / B / C",
+                  "Click LAYER A, LAYER B, or LAYER C in the top control area to edit each independent poly-rhythmic lane with its own steps, rate, and scale." },
+                { "STEP 4 - DRAG MIDI INTO YOUR DAW",
+                  "Grab the MIDI Drag icon in the top bar and drop the generated multi-layer MIDI sequence directly onto any DAW timeline track!" }
+            }
+        },
+        {
+            "2. POLY-RHYTHMS",
+            "Independent Step Lengths, Rates, Scales & Modes per Layer",
+            "Give Layer A 16 steps, Layer B 11 steps, and Layer C 7 steps to create hypnotic, never-repeating poly-rhythmic grooves.",
+            "RATE | ROOT | TRANS | SCALE | STEPS | MODE (Direction) | OCTS | GATE | SWING",
+            {
+                { "STEPS & RATE PER LAYER",
+                  "Set odd step counts (e.g. 5, 7, 11, 13) and different clock divisions (RATE) per layer so patterns shift organically against each other." },
+                { "ROOT, SCALE & TRANSPOSE",
+                  "Lock your melodies tightly in key using ROOT and SCALE, and shift entire layers up or down in semitones with TRANS and OCTS." },
+                { "DIRECTION MODE, GATE & SWING",
+                  "Pick playback direction (Forward, Reverse, Ping-Pong, Random), adjust note length with GATE, and add human groove with SWING." },
+                { "MUTE, SOLO & ACTIVE TOGGLES",
+                  "Use each layer's Active toggle plus Mute (M) and Solo (S) buttons to jam live or audition individual poly-rhythmic parts." }
+            }
+        },
+        {
+            "3. LOCKS & CHAOS",
+            "Smart Parameter Locks & Chaos Mode",
+            "Protect the settings you love while randomizing everything else.",
+            "LOCK ICONS (Next to Controls)   +   CHAOS MODE TOGGLE   +   GEN ALL / GEN CURRENT",
+            {
+                { "PARAMETER LOCK BUTTONS",
+                  "Click the lock icon next to RATE, ROOT, SCALE, STEPS, MODE, OCTS, GATE, or SWING to freeze that parameter before hitting GEN ALL or GEN A/B/C." },
+                { "CHAOS MODE",
+                  "Enable CHAOS MODE for wilder interval jumps, denser accents, and unexpected experimental rhythmic variations when generating patterns." },
+                { "INTERACTIVE STEP GRID",
+                  "Click steps in the main grid to toggle notes on/off, drag vertically to adjust pitch/velocity, or scroll your mouse wheel directly over steps." },
+                { "LIVE PLAYHEAD TRACKING",
+                  "Watch the highlighted playhead move independently across each layer's custom step length in sync with your DAW transport." }
+            }
+        },
+        {
+            "4. PRESETS & TIPS",
+            "Preset Management & Creative Routing Ideas",
+            "Save complete 3-layer poly-rhythmic setups and recall them in any session.",
+            "SIDEBAR: PRESETS LIST | SAVE NEW | REFRESH   |   RESIZABLE WINDOW",
+            {
+                { "SAVE & RECALL MULTI-LAYER BANKS",
+                  "Use SAVE NEW in the left sidebar to save all 3 layers (steps, locks, scales, rates, and settings) as a reusable preset." },
+                { "THREE-ROLE LAYERING TRICK",
+                  "Try Layer A as a 16-step rolling bassline, Layer B as a 7-step hypnotic mid arp, and Layer C as a 5-step high accent melody in the same scale." },
+                { "PAIR WITH KICKFORGE OR HELLGATE",
+                  "Feed SC Seq into Hellgate for instant Dark Electro/EBM sequences, or drive hardware synths via your DAW's MIDI routing." },
+                { "RESIZABLE UI",
+                  "Drag the window corner to scale SC Seq cleanly to any monitor size - your layout size is remembered automatically." }
+            }
+        }
+    };
+
+    tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
+        "SC SEQ", juce::Colour (0xff3ad8ff), std::move (steps), [this] { closeTutorial(); });
+    addAndMakeVisible (*tutorialOverlay);
+    tutorialOverlay->setBounds (getLocalBounds());
+    tutorialOverlay->toFront (true);
+    tutorialOverlay->grabKeyboardFocus();
+}
+
+void NewProjectAudioProcessorEditor::closeTutorial()
+{
+    tutorialOverlay.reset();
 }
 
 void NewProjectAudioProcessorEditor::updateFontSize()

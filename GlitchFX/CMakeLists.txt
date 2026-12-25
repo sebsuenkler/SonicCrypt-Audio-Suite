@@ -25,6 +25,7 @@ endif()
 
 if(NOT TARGET SCLogoData)
     juce_add_binary_data(SCLogoData SOURCES "${CMAKE_CURRENT_LIST_DIR}/../Assets/logo.png")
+    set_target_properties(SCLogoData PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
 if(APPLE)
@@ -56,6 +57,11 @@ target_sources(GlitchFX
         Source/PluginEditor.h
         Source/GlitchSequencer.h
         Source/GlitchDSP.h
+)
+
+target_include_directories(GlitchFX
+    PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/../Shared"
 )
 
 target_compile_definitions(GlitchFX

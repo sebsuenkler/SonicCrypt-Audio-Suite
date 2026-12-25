@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Flux Gate
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025 Sebastian SÃ¼nkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -94,7 +94,7 @@ public:
             float x = i * stepWidth;
             float gap = 2.0f;
 
-            // Höhe des Balkens
+            // HÃ¶he des Balkens
             float barHeight = totalHeight * val;
 
             // Rechteck von UNTEN nach OBEN
@@ -103,7 +103,7 @@ public:
                 stepWidth - gap,
                 barHeight);
 
-            // Farbe basierend auf Höhe
+            // Farbe basierend auf HÃ¶he
             if (val > 0.01f) {
                 juce::Colour baseCol = juce::Colour::fromString("FF00BFFF");
                 if (isCurrent) baseCol = juce::Colours::white;
@@ -159,7 +159,7 @@ public:
         // AGPL Lizenz Link
         licenseLink.setButtonText("GNU AGPL v3 License");
         licenseLink.setURL(juce::URL("https://www.gnu.org/licenses/agpl-3.0.html.en"));
-        // Akzentfarbe für Flux Gate (Deep Sky Blue)
+        // Akzentfarbe fÃ¼r Flux Gate (Deep Sky Blue)
         licenseLink.setColour(juce::HyperlinkButton::textColourId, juce::Colour::fromString("FF00BFFF"));
         addAndMakeVisible(licenseLink);
 
@@ -173,7 +173,7 @@ public:
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colours::black.withAlpha(0.85f)); // Etwas dunklerer Background wie im Original Flux Gate Code
 
-        // Layout (Einheitliche Größe wie bei den anderen Plugins)
+        // Layout (Einheitliche GrÃ¶ÃŸe wie bei den anderen Plugins)
         auto area = getLocalBounds().toFloat().withSizeKeepingCentre(500, 280);
 
         // Hintergrund Panel
@@ -195,7 +195,7 @@ public:
 
         content.removeFromLeft(20);
 
-        // Überschrift
+        // Ãœberschrift
         g.setColour(juce::Colours::white);
         g.setFont(juce::FontOptions(20.0f).withStyle("Bold"));
         g.drawText("About SonicCrypt Flux Gate", content.removeFromTop(30).toNearestInt(), juce::Justification::topLeft);
@@ -258,12 +258,16 @@ private:
     juce::ListBox presetListBox; std::unique_ptr<PresetListComponent> presetListModel;
     juce::TextButton savePresetButton{ "SAVE" }, refreshButton{ "REFRESH" };
     juce::ImageButton logoButton; juce::TextButton copyrightBtn{ "info" };
+    juce::TextButton guideBtn{ "GUIDE / TUTORIAL" };
+    std::unique_ptr<juce::Component> tutorialOverlay;
+    void openTutorial();
+    void closeTutorial();
     juce::Image logoImage;
 
     FluxVisualizer visualizer;
     juce::TextButton fluxButton{ "FLUX" };
 
-    // 9 Regler für 3x3 Grid
+    // 9 Regler fÃ¼r 3x3 Grid
     juce::Slider stepsS, pulsesS, rotS;
     juce::Slider swingS, glitchS, rateS;
     juce::Slider smoothS, mixS, widthS;

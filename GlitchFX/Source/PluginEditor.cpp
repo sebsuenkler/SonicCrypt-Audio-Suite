@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "../../Assets/SonicCryptLogo.h"
+#include "SonicCryptTutorialOverlay.h"
 
 namespace
 {
@@ -571,6 +572,12 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
         audioProcessor.setTestToneActive (testLoopBtn.getToggleState());
     };
     addAndMakeVisible (testLoopBtn);
+
+    guideBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff142630));
+    guideBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff00e5ff));
+    guideBtn.setTooltip ("Open Interactive Quick-Start Guide & Tutorial");
+    guideBtn.onClick = [this]() { openTutorial(); };
+    addAndMakeVisible (guideBtn);
 
     // Quick HiDPI Zoom Selector (scales entire vector UI + fonts!)
     zoomBox.addItem ("75%",  75);
@@ -1266,6 +1273,8 @@ void GlitchMainContentView::resized()
 
     auto zoomR   = hRight.removeFromRight (72);
     hRight.removeFromRight (4);
+    auto guideR  = hRight.removeFromRight (58);
+    hRight.removeFromRight (4);
     auto testR   = hRight.removeFromRight (66);
     hRight.removeFromRight (4);
     auto clearR  = hRight.removeFromRight (46);
@@ -1290,6 +1299,7 @@ void GlitchMainContentView::resized()
     randomBtn.setBounds     (rndR);
     clearBtn.setBounds      (clearR);
     testLoopBtn.setBounds   (testR);
+    guideBtn.setBounds      (guideR);
     zoomBox.setBounds       (zoomR);
 
     // 2. Bottom Rack Area (254px tall for large knobs & crisp textboxes)
@@ -1340,6 +1350,91 @@ void GlitchMainContentView::resized()
     }
 
     layoutInspectorControls (iInner);
+
+    if (tutorialOverlay != nullptr)
+        tutorialOverlay->setBounds (getLocalBounds());
+}
+
+void GlitchMainContentView::openTutorial()
+{
+    std::vector<SonicCrypt::TutorialStep> steps = {
+        {
+            "1. QUICK START",
+            "12-Lane Sequenced Multi-FX & Granular Glitch Engine",
+            "Paint rhythmic audio destruction onto any synth, drum bus, vocal, or full mix using a 16-step x 12-lane effect matrix.",
+            "AUDIO IN --> [16-STEP x 12-LANE MATRIX] --> [ACTIVE FX LANES] --> TONE FILTER & DRY/WET --> OUT",
+            {
+                { "STEP 1 - PAINT EFFECT STEPS",
+                  "Click or drag across the 16-step matrix to activate any of the 12 effect lanes on specific beats. Top row controls Trance Gate level & sub-chops." },
+                { "STEP 2 - ENABLE / SOLO / RANDOMIZE LANES",
+                  "On the left of every lane: toggle ON/OFF, click S to Solo a lane, click the lane name to edit its parameters below, or click RND to randomize just that lane." },
+                { "STEP 3 - TRY TEST MODE",
+                  "Enable TEST in the top header to audition your glitch pattern immediately with a built-in synth test loop even before feeding audio from your DAW." },
+                { "STEP 4 - LOAD PRESETS OR RND ALL",
+                  "Pick a factory preset in the header dropdown, save/load your own patterns, or hit RND ALL for instant rhythmic chaos." }
+            }
+        },
+        {
+            "2. 12 EFFECT LANES",
+            "From Trance Gates & Tape Stops to Granular Clouds",
+            "Select any lane tab in the bottom-right Effect Inspector to fine-tune its dedicated sound parameters.",
+            "GATE | STUTTER | TAPE STOP | REVERSE | PITCH | RING MOD | BITCRUSH | DIST | WOBBLE | COMB | GRANULAR | FREQ SHIFT",
+            {
+                { "RHYTHMIC & TIME FX (LANES 1-4)",
+                  "Trance Gate (depth, width, filter env, stereo pan), Stutter (sub-chop pitch ramp), Tape Stop (brake/speed/reverse), and Reverse buffer slices." },
+                { "PITCH & MODULATION FX (LANES 5-6, 12)",
+                  "Pitch Shift (semitones/fine/glide), Ring Modulator (wave/freq/sweep/stereo), and Frequency Shifter (inharmonic Hz shift with feedback)." },
+                { "DESTRUCTION & FILTER (LANES 7-9)",
+                  "Bitcrusher (bits, downsample, jitter + Global mode), Multi-Mode Distortion (+ Global mode), and tempo-synced Filter Wobble." },
+                { "SPACE & TEXTURE (LANES 10-11)",
+                  "Metallic Comb/Delay resonator with stereo spread & damping, plus a full Granular Synthesis cloud engine (density, size, spray, pitch)." }
+            }
+        },
+        {
+            "3. SYNC & TRIGGER",
+            "DAW Sync, Audio Retrigger & Free Run Modes",
+            "Control how the 16-step sequencer locks to your song or reacts dynamically to incoming transients.",
+            "SEQUENCER & MASTER (Bottom Left): RATE | LENGTH | SWING | TRIGGER MODE | TONE | DRY/WET",
+            {
+                { "DAW SYNC MODE",
+                  "Locks tightly to your host DAW's BPM and transport position so every stutter, gate, and tape stop lands dead on the grid." },
+                { "AUDIO RETRIGGER MODE",
+                  "Restarts the 16-step sequence automatically whenever incoming audio crosses the trigger threshold - ideal for drum hits and vocals." },
+                { "FREE RUN & FALLBACK BPM",
+                  "Runs independently using the Fallback BPM knob - great for Standalone use or un-synced experimental live jamming." },
+                { "GLOBAL MASTER CONTROLS",
+                  "Shape the overall glitch mix with STEP LENGTH (1-16), SWING, bipolar TONE FILTER, parallel DRY/WET blend, and OUTPUT GAIN." }
+            }
+        },
+        {
+            "4. PRO TIPS",
+            "Creative Workflow, Parameter Randomizer & HiDPI Zoom",
+            "Get maximum mileage out of GlitchFX in seconds.",
+            "RND PARAMS (Inspector)   |   PER-LANE RND   |   75%-200% VECTOR ZOOM",
+            {
+                { "RND PARAMS PER EFFECT",
+                  "Click RND PARAMS in the bottom-right inspector header to randomize only the knobs of the currently selected effect without touching your step pattern." },
+                { "GLOBAL DISTORTION & BITCRUSH",
+                  "Enable the Global toggle inside Bitcrusher or Distortion to keep those processors always active on your signal while sequencing all other lanes." },
+                { "REAL-TIME WAVEFORM & GATE SCOPE",
+                  "Watch the header scope: crimson shows output peak level while cyan traces the live Trance Gate envelope." },
+                { "4K-READY VECTOR ZOOM",
+                  "Use the top-right Zoom selector (75% to 200%) or drag the window corner to scale the entire crisp vector interface smoothly." }
+            }
+        }
+    };
+
+    tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
+        "GLITCHFX", juce::Colour (0xff00e5ff), std::move (steps), [this]() { closeTutorial(); });
+    addAndMakeVisible (*tutorialOverlay);
+    tutorialOverlay->setBounds (getLocalBounds());
+    tutorialOverlay->toFront (true);
+    tutorialOverlay->grabKeyboardFocus();
+}
+
+void GlitchMainContentView::closeTutorial()
+{
+    tutorialOverlay.reset();
 }
 
 //==============================================================================

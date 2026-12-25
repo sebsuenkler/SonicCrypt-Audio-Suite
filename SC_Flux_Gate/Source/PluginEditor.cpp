@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Flux Gate
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025 Sebastian SÃ¼nkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -22,6 +22,7 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SonicCryptTutorialOverlay.h"
 
 SonicCryptFluxGateAudioProcessorEditor::SonicCryptFluxGateAudioProcessorEditor(SonicCryptFluxGateAudioProcessor & p)
     : AudioProcessorEditor(&p), audioProcessor(p)
@@ -48,6 +49,11 @@ SonicCryptFluxGateAudioProcessorEditor::SonicCryptFluxGateAudioProcessorEditor(S
     copyrightBtn.setColour(juce::TextButton::textColourOffId, juce::Colours::grey.withAlpha(0.6f));
     copyrightBtn.onClick = [this] { aboutOverlay.setVisible(true); aboutOverlay.toFront(true); };
     addAndMakeVisible(copyrightBtn);
+
+    guideBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff122830));
+    guideBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff00bfff));
+    guideBtn.onClick = [this] { openTutorial(); };
+    addAndMakeVisible(guideBtn);
 
     // --- PRESETS ---
     addAndMakeVisible(presetGroup);
@@ -88,7 +94,7 @@ SonicCryptFluxGateAudioProcessorEditor::SonicCryptFluxGateAudioProcessorEditor(S
     setupKnob(glitchS, glitchL, glitchAtt, "glitch", "CHAOS");
     setupKnob(rateS, rateL, rateAtt, "rate", "RATE");
 
-    // Custom Text für Rate Slider
+    // Custom Text fÃ¼r Rate Slider
     rateS.textFromValueFunction = [](double value) {
         int v = (int)value;
         if (v == 0) return "1/4";
@@ -169,8 +175,9 @@ void SonicCryptFluxGateAudioProcessorEditor::resized()
     // --- SIDEBAR ---
     logoButton.setBounds(margin + 5 * s, margin + 5 * s, sidebarW - 10 * s, 60 * s);
     copyrightBtn.setBounds(margin + 5 * s, margin + 70 * s, sidebarW - 10 * s, 20 * s);
+    guideBtn.setBounds(margin + 5 * s, margin + 94 * s, sidebarW - 10 * s, 24 * s);
 
-    int presetsY = 110 * s;
+    int presetsY = 132 * s;
     presetGroup.setBounds(margin, presetsY, sidebarW, getHeight() - presetsY - 60 * s);
     presetListBox.setBounds(margin + 5 * s, presetsY + 20 * s, sidebarW - 10 * s, presetGroup.getHeight() - 30 * s);
 
@@ -193,7 +200,7 @@ void SonicCryptFluxGateAudioProcessorEditor::resized()
     // 2. CONTROLS (3x3 Grid)
     float knobSize = 65 * s;
     float gap = 20 * s;
-    // Höhe = 3 Reihen Knob + Label + bisschen Platz
+    // HÃ¶he = 3 Reihen Knob + Label + bisschen Platz
     float controlsHeight = (knobSize + 25 * s) * 3 + 20 * s;
 
     auto controlsArea = mainArea.removeFromBottom(controlsHeight);
@@ -204,7 +211,7 @@ void SonicCryptFluxGateAudioProcessorEditor::resized()
 
     float rowH = knobSize + 30 * s; // Abstand zwischen Reihen
 
-    // Helper Lambda für Positionierung
+    // Helper Lambda fÃ¼r Positionierung
     auto placeRow = [&](juce::Slider& s1, juce::Label& l1,
         juce::Slider& s2, juce::Label& l2,
         juce::Slider& s3, juce::Label& l3,
@@ -235,6 +242,90 @@ void SonicCryptFluxGateAudioProcessorEditor::resized()
     visualizer.setBounds(mainArea.reduced(10 * s, 10 * s));
 
     aboutOverlay.setBounds(getLocalBounds());
+    if (tutorialOverlay != nullptr) tutorialOverlay->setBounds(getLocalBounds());
+}
+
+void SonicCryptFluxGateAudioProcessorEditor::openTutorial()
+{
+    aboutOverlay.setVisible(false);
+    std::vector<SonicCrypt::TutorialStep> steps = {
+        {
+            "1. QUICK START",
+            "SC Flux Gate - Audio-Triggered Euclidean Rhythm Gate",
+            "Slice any pad, drone, synth, or vocal into hypnotic mathematically balanced Euclidean rhythms - or click FLUX to mutate patterns instantly!",
+            "AUDIO IN  -->  [EUCLIDEAN PATTERN ENGINE (STEPS / PULSES / ROTATION)]  -->  [GLITCH / SMOOTH / WIDTH]  -->  OUT",
+            {
+                { "STEP 1 - FEED AUDIO INTO SC FLUX GATE",
+                  "Insert SC Flux Gate on a pad, drone, bass, or synth bus (or route its MIDI output to trigger external synths in sync with the gate)." },
+                { "STEP 2 - HIT THE FLUX BUTTON",
+                  "Click the glowing FLUX button at the top center to instantly generate a fresh, musical Euclidean rhythm pattern." },
+                { "STEP 3 - WATCH THE EUCLIDEAN VISUALIZER",
+                  "The live step visualizer shows every active Euclidean pulse and the moving playhead synced directly to your DAW tempo." },
+                { "STEP 4 - SAVE YOUR FAVORITE GROOVES",
+                  "Use SAVE and REFRESH in the left sidebar to build your own library of .scp rhythmic gate presets." }
+            }
+        },
+        {
+            "2. EUCLIDEAN GEOMETRY",
+            "Steps, Density & Offset (Top Row Controls)",
+            "Euclidean rhythms distribute active hits (Density) as evenly as possible across Steps - the secret behind Techno, EBM, and poly-rhythmic grooves.",
+            "STEPS (Pattern Length)   +   DENSITY (Active Pulses)   +   OFFSET (Phase Rotation)",
+            {
+                { "STEPS",
+                  "Sets the total number of steps in the loop. Try odd step counts like 7, 11, or 13 for evolving poly-rhythms against a 4/4 kick!" },
+                { "DENSITY",
+                  "Sets how many active gate pulses are evenly spaced across your Steps (e.g. 5 pulses in 16 steps = classic dark techno syncopation)." },
+                { "OFFSET",
+                  "Rotates the entire Euclidean pattern forward or backward step-by-step so accents land right on the offbeat or snare pocket." },
+                { "LIVE BAR VISUALIZER",
+                  "Every change to Steps, Density, or Offset updates the Euclidean bar visualizer and audio gating instantaneously." }
+            }
+        },
+        {
+            "3. GROOVE & FEEL",
+            "Swing, Chaos, Rate, Smooth, Mix & Stereo",
+            "Transform rigid trance gates into human, chaotic, or wide cinematic stereo movement.",
+            "ROW 2: SWING | CHAOS | RATE     --     ROW 3: SMOOTH | MIX | STEREO",
+            {
+                { "RATE & SWING",
+                  "RATE picks the tempo-synced step speed (1/8, 1/16, 1/32, triplets); SWING pushes offbeat steps back for rolling club groove." },
+                { "CHAOS",
+                  "Introduces rhythmic micro-stutters and probabilistic gate variations so repeating loops stay alive and unpredictable." },
+                { "SMOOTH (ATTACK / RELEASE)",
+                  "Keep SMOOTH low for razor-sharp trance chops, or raise it for soft, pulsing breathing pads without clicks." },
+                { "MIX & STEREO",
+                  "Blend parallel dry/wet gating with MIX (0-100%) and widen the gated rhythm across the stereo field with STEREO." }
+            }
+        },
+        {
+            "4. PRO TIPS",
+            "Creative Routing & Suite Pairing",
+            "Combine SC Flux Gate with other SonicCrypt plugins for instant dark electronic grooves.",
+            "NOCTILITH / CHAOS ENGINE  -->  SC FLUX GATE  -->  OVERPRESSURE",
+            {
+                { "TURN DRONES INTO ARPS",
+                  "Feed a sustained Noctilith dark ambient drone or SC Chaos Engine noise bed into SC Flux Gate to turn it into a tight rhythmic sequence." },
+                { "PARALLEL RHYTHM LAYER",
+                  "Set MIX around 40-60% on synth chords so the original pad stays warm underneath while rhythmic Euclidean pulses dance on top." },
+                { "ODD-STEP POLYRHYTHMS",
+                  "Try 12 Steps / 5 Pulses or 14 Steps / 5 Pulses against a straight 4-on-the-floor KickForge beat for hypnotic underground techno." },
+                { "RESIZABLE INTERFACE",
+                  "Drag the window corner to scale SC Flux Gate cleanly to your screen - your preferred window size is stored automatically." }
+            }
+        }
+    };
+
+    tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
+        "SC FLUX GATE", juce::Colour (0xff00bfff), std::move (steps), [this] { closeTutorial(); });
+    addAndMakeVisible (*tutorialOverlay);
+    tutorialOverlay->setBounds (getLocalBounds());
+    tutorialOverlay->toFront (true);
+    tutorialOverlay->grabKeyboardFocus();
+}
+
+void SonicCryptFluxGateAudioProcessorEditor::closeTutorial()
+{
+    tutorialOverlay.reset();
 }
 
 void SonicCryptFluxGateAudioProcessorEditor::timerCallback() {
