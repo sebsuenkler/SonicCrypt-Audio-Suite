@@ -334,10 +334,11 @@ void HellgateVoxContentView::refreshHeader()
 {
     presetBtn.setButtonText ("PRESETS // " + processor.getCurrentPresetName() + " [" + processor.getCurrentPresetCategory() + "]");
     undoBtn.setEnabled (processor.canUndo());
+    abBtn.setButtonText (processor.isSlotBActive() ? "A/B: B" : "A/B: A");
 }
 
 void HellgateVoxContentView::updateZoomBox (float s) { zoomBox.setSelectedId (juce::roundToInt (s * 100.0f), juce::dontSendNotification); }
-void HellgateVoxContentView::tickUI() { repaint (scopeRect); repaint (meterRect); }
+void HellgateVoxContentView::tickUI() { refreshHeader(); repaint (scopeRect); repaint (meterRect); }
 
 void HellgateVoxContentView::paint (juce::Graphics& g)
 {

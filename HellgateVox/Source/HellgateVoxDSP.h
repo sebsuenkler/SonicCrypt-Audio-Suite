@@ -134,7 +134,7 @@ class HellgateVoxEngine
 public:
     static constexpr int kVocBands = 16;
 
-    void prepare (double sr)
+    void prepare (double sr, int maxBlock)
     {
         sampleRate = (sr > 1000.0) ? sr : 44100.0;
         static constexpr float kBandHz[kVocBands] = {
@@ -149,30 +149,51 @@ public:
         }
         biteBP.setFreqQ (sampleRate, 2250.0f, 1.35f);
         pitchShifter.prepare (sampleRate);
-        dblBufL.assign (4096, 0.0f); dblBufR.assign (4096, 0.0f);
+        dblBufL.assign (8192, 0.0f); dblBufR.assign (8192, 0.0f);
         dlyL.assign (static_cast<size_t> (sampleRate * 1.5) + 64, 0.0f);
         dlyR.assign (static_cast<size_t> (sampleRate * 1.5) + 64, 0.0f);
-        dryBufL.assign (2048, 0.0f); dryBufR.assign (2048, 0.0f);
-        revTmpL.assign (2048, 0.0f); revTmpR.assign (2048, 0.0f);
+        const size_t blk = static_cast<size_t> (juce::jmax (2048, maxBlock));
+        dryBufL.assign (blk, 0.0f); dryBufR.assign (blk, 0.0f);
+        revTmpL.assign (blk, 0.0f); revTmpR.assign (blk, 0.0f);
         dblW = dlyW = 0;
         dblPh = ringPh = carPh1 = carPh2 = carPh3 = 0.0;
         hpfL = hpfR = lpfL = lpfR = gateEnv = compEnv = srrL = srrR = srrCnt = limEnv = 0.0f;
+        dcL = dcR = 0.0f;
         reverb.prepare (sampleRate);
+
+        // Per-sample coefficients, voiced at 44.1 kHz and time-scaled for every other sample rate
+        const double rs = 44100.0 / sampleRate;
+        auto atk = [rs] (double c) { return static_cast<float> (1.0 - std::pow (1.0 - c, rs)); };
+        auto rel = [rs] (double c) { return static_cast<float> (std::pow (c, rs)); };
+        gateAtk = atk (0.04); gateRel = rel (0.996);
+        compAtk = atk (0.06); compRel = rel (0.9992);
+        vocAtk  = atk (0.12);
+        limAtk  = atk (0.45); limRel  = rel (0.9990);
+
+        for (auto* s : { &smIn, &smBite, &smTube, &smOut, &smSmash, &smVoc, &smRing, &smPitch, &smDbl, &smHarsh, &smCrush, &smSlapFb, &smSlapMix, &smRev, &smDryWet })
+            s->reset (sampleRate, 0.02);
+        slapFadeInc = static_cast<float> (1.0 / (0.02 * sampleRate));
+        slapFade = 0.0f;
+        slapFading = false;
+        snapSmoothing = true;
     }
 
     float getLastGainReduction() const noexcept { return lastGR; }
 
-    void processBlock (float* L, float* R, int n, const VoxParams& p, float midiNoteOverride) noexcept
+    void processBlock (float* L, float* R, int n, const VoxParams& target, float midiNoteOverride) noexcept
     {
-        const float inGain   = std::pow (10.0f, p.inputDb / 20.0f);
+        VoxParams p = target; // Levels and mixes are replaced by their 20 ms ramps per sample below
+        const float inGainT  = std::pow (10.0f, p.inputDb / 20.0f);
         const float gateLin  = std::pow (10.0f, p.gateThresh / 20.0f);
-        const float biteGain = std::pow (10.0f, p.biteDb / 20.0f) - 1.0f;
-        const float tubeGain = std::pow (10.0f, p.tubeDriveDb / 20.0f);
-        const float outGain  = std::pow (10.0f, p.outDb / 20.0f);
+        const float biteT    = std::pow (10.0f, p.biteDb / 20.0f) - 1.0f;
+        const float tubeT    = std::pow (10.0f, p.tubeDriveDb / 20.0f);
+        const float outT     = std::pow (10.0f, p.outDb / 20.0f);
 
         const float hpfA = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * juce::jlimit (30.0f, 450.0f, p.hpfHz) / static_cast<float> (sampleRate));
         const float lpfA = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * juce::jlimit (600.0f, 18000.0f, p.postToneHz) / static_cast<float> (sampleRate));
         const float envRel = std::exp (-1.0f / (static_cast<float> (sampleRate) * 0.028f));
+        const float dcA    = 1.0f - std::exp (-2.0f * juce::MathConstants<float>::pi * 10.0f / static_cast<float> (sampleRate));
+        const float srrScale = static_cast<float> (sampleRate / 44100.0);
 
         const double carNote = (midiNoteOverride > 0.0f) ? static_cast<double> (midiNoteOverride) : static_cast<double> (p.vocPitchMidi);
         const double carHz   = 440.0 * std::pow (2.0, (carNote - 69.0) / 12.0);
@@ -187,8 +208,33 @@ public:
         }
         float grTrack = 0.0f;
 
+        auto setRamp = [this] (juce::SmoothedValue<float>& s, float v)
+        {
+            if (snapSmoothing) s.setCurrentAndTargetValue (v); else s.setTargetValue (v);
+        };
+        setRamp (smIn, inGainT);                setRamp (smBite, biteT);               setRamp (smTube, tubeT);
+        setRamp (smOut, outT);                  setRamp (smSmash, target.smashComp);   setRamp (smVoc, target.vocoderMix);
+        setRamp (smRing, target.ringModMix);    setRamp (smPitch, target.pitchMix);    setRamp (smDbl, target.doublerMix);
+        setRamp (smHarsh, target.harshAmt);     setRamp (smCrush, target.bitcrushAmt); setRamp (smSlapFb, target.slapFb);
+        setRamp (smSlapMix, target.slapMix);    setRamp (smRev, target.revMix);        setRamp (smDryWet, target.dryWet);
+        if (snapSmoothing) { slapCurL = slapNewL = dSmpL; slapCurR = slapNewR = dSmpR; }
+        snapSmoothing = false;
+
         for (int i = 0; i < n; ++i)
         {
+            const float inGain   = smIn.getNextValue();
+            const float biteGain = smBite.getNextValue();
+            const float tubeGain = smTube.getNextValue();
+            p.smashComp   = smSmash.getNextValue();
+            p.vocoderMix  = smVoc.getNextValue();
+            p.ringModMix  = smRing.getNextValue();
+            p.pitchMix    = smPitch.getNextValue();
+            p.doublerMix  = smDbl.getNextValue();
+            p.harshAmt    = smHarsh.getNextValue();
+            p.bitcrushAmt = smCrush.getNextValue();
+            p.slapFb      = smSlapFb.getNextValue();
+            p.slapMix     = smSlapMix.getNextValue();
+
             dryBufL[static_cast<size_t> (i)] = L[i];
             dryBufR[static_cast<size_t> (i)] = R[i];
 
@@ -197,7 +243,7 @@ public:
             float r = R[i] * inGain;
             const float pk = juce::jmax (std::abs (l), std::abs (r));
             const float gTgt = (pk > gateLin) ? 1.0f : 0.0f;
-            gateEnv = gTgt > gateEnv ? (gateEnv + 0.04f * (gTgt - gateEnv)) : (gateEnv * 0.996f);
+            gateEnv = gTgt > gateEnv ? (gateEnv + gateAtk * (gTgt - gateEnv)) : (gateEnv * gateRel);
             l *= gateEnv; r *= gateEnv;
 
             hpfL += hpfA * (l - hpfL); l -= hpfL;
@@ -209,7 +255,7 @@ public:
 
             // Smash Compressor
             const float cPk = juce::jmax (std::abs (l), std::abs (r));
-            compEnv = cPk > compEnv ? (compEnv + 0.06f * (cPk - compEnv)) : (compEnv * 0.9992f);
+            compEnv = cPk > compEnv ? (compEnv + compAtk * (cPk - compEnv)) : (compEnv * compRel);
             const float thresh = 0.14f;
             const float over = juce::jmax (0.0f, compEnv - thresh);
             const float gr = 1.0f / (1.0f + over * p.smashComp * 18.0f);
@@ -237,7 +283,7 @@ public:
                 {
                     const float aVal = std::abs (anaBP[static_cast<size_t> (b)].processBP (voxMono));
                     float& env = bandEnv[static_cast<size_t> (b)];
-                    env = (aVal > env) ? (env + 0.12f * (aVal - env)) : (env * envRel);
+                    env = (aVal > env) ? (env + vocAtk * (aVal - env)) : (env * envRel);
                     vocSum += synBP[static_cast<size_t> (b)].processBP (car) * env * 5.2f;
                 }
                 l = l * (1.0f - p.vocoderMix) + vocSum * p.vocoderMix;
@@ -267,12 +313,12 @@ public:
             if (p.doublerMix > 0.005f)
             {
                 dblPh += 1.35 / sampleRate; if (dblPh >= 1.0) dblPh -= 1.0;
-                const int dL = (dblW - static_cast<int> ((16.0f + 5.0f * std::sin (static_cast<float> (dblPh * 6.283))) * 0.001f * sampleRate) + 4096) & 4095;
-                const int dR = (dblW - static_cast<int> ((23.0f + 6.0f * std::cos (static_cast<float> (dblPh * 6.283))) * 0.001f * sampleRate) + 4096) & 4095;
+                const int dL = (dblW - static_cast<int> ((16.0f + 5.0f * std::sin (static_cast<float> (dblPh * 6.283))) * 0.001f * sampleRate) + 8192) & 8191;
+                const int dR = (dblW - static_cast<int> ((23.0f + 6.0f * std::cos (static_cast<float> (dblPh * 6.283))) * 0.001f * sampleRate) + 8192) & 8191;
                 l = l * (1.0f - p.doublerMix * 0.35f) + dblBufL[static_cast<size_t> (dL)] * p.doublerMix * 0.72f;
                 r = r * (1.0f - p.doublerMix * 0.35f) + dblBufR[static_cast<size_t> (dR)] * p.doublerMix * 0.72f;
             }
-            dblW = (dblW + 1) & 4095;
+            dblW = (dblW + 1) & 8191;
 
             // 5. Cascaded Aggro Distortion (Tube -> Hard Clip/Wavefolder/Rectifier -> Bitcrush/SRR -> Post Tone)
             l = std::tanh (l * tubeGain);
@@ -285,7 +331,7 @@ public:
                     const float g = x * (1.0f + p.harshAmt * 5.5f);
                     if (p.harshMode == 0) return juce::jlimit (-1.0f, 1.0f, g);
                     if (p.harshMode == 1) return std::sin (juce::jlimit (-6.0f, 6.0f, g * 1.4f));
-                    return std::tanh (std::abs (g) * 1.4f - 0.35f);
+                    return std::tanh (std::abs (g) * 1.4f - 0.35f) + 0.33637554f; // tanh (0.35): silence in = silence out
                 };
                 l = l * (1.0f - p.harshAmt * 0.7f) + harsh (l) * p.harshAmt;
                 r = r * (1.0f - p.harshAmt * 0.7f) + harsh (r) * p.harshAmt;
@@ -293,7 +339,7 @@ public:
 
             if (p.bitcrushAmt > 0.01f)
             {
-                const float step = 1.0f + p.bitcrushAmt * 12.0f;
+                const float step = juce::jmax (1.0f, (1.0f + p.bitcrushAmt * 12.0f) * srrScale);
                 srrCnt += 1.0f;
                 if (srrCnt >= step)
                 {
@@ -306,6 +352,11 @@ public:
                 r = r * (1.0f - p.bitcrushAmt * 0.75f) + srrR * p.bitcrushAmt * 0.75f;
             }
 
+            // The rectifier folds the signal to one side: 10 Hz DC blocker (tracks always, acts in Rectifier mode only)
+            dcL += dcA * (l - dcL);
+            dcR += dcA * (r - dcR);
+            if (p.harshMode == 2) { l -= dcL; r -= dcR; }
+
             lpfL += lpfA * (l - lpfL); l = lpfL;
             lpfR += lpfA * (r - lpfR); r = lpfR;
 
@@ -317,8 +368,21 @@ public:
             // 6. Metallic Slapback / Stereo Delay
             if (p.slapMix > 0.005f)
             {
-                const float tL = dlyL[static_cast<size_t> ((dlyW - dSmpL + dlyLen) % dlyLen)];
-                const float tR = dlyR[static_cast<size_t> ((dlyW - dSmpR + dlyLen) % dlyLen)];
+                // A new slap time is crossfaded in over 20 ms instead of jumping the read position
+                if (! slapFading && (dSmpL != slapCurL || dSmpR != slapCurR))
+                {
+                    slapFading = true; slapFade = 0.0f;
+                    slapNewL = dSmpL; slapNewR = dSmpR;
+                }
+                float tL = dlyL[static_cast<size_t> ((dlyW - slapCurL + dlyLen) % dlyLen)];
+                float tR = dlyR[static_cast<size_t> ((dlyW - slapCurR + dlyLen) % dlyLen)];
+                if (slapFading)
+                {
+                    slapFade = juce::jmin (1.0f, slapFade + slapFadeInc);
+                    tL += slapFade * (dlyL[static_cast<size_t> ((dlyW - slapNewL + dlyLen) % dlyLen)] - tL);
+                    tR += slapFade * (dlyR[static_cast<size_t> ((dlyW - slapNewR + dlyLen) % dlyLen)] - tR);
+                    if (slapFade >= 1.0f) { slapFading = false; slapCurL = slapNewL; slapCurR = slapNewR; }
+                }
                 dlyL[static_cast<size_t> (dlyW)] = juce::jlimit (-1.5f, 1.5f, l + tR * p.slapFb);
                 dlyR[static_cast<size_t> (dlyW)] = juce::jlimit (-1.5f, 1.5f, r + tL * p.slapFb);
                 l += tL * p.slapMix; r += tR * p.slapMix;
@@ -330,7 +394,7 @@ public:
         }
 
         // 7. Dattorro / Vital Modulated Figure-8 Dark Industrial Cathedral Reverb (Pre-Delay + 4 Diffusers + Modulated Tank!)
-        if (p.revMix > 0.005f)
+        if (target.revMix > 0.005f || smRev.isSmoothing())
         {
             if (static_cast<int> (revTmpL.size()) < n)
             {
@@ -343,10 +407,11 @@ public:
                 revTmpR[static_cast<size_t> (i)] = R[i];
             }
             reverb.processStereo (revTmpL.data(), revTmpR.data(), n, p.revSize, 0.56f);
-            const float dryG = 1.0f - p.revMix * 0.22f;
-            const float wetG = p.revMix * 0.72f;
             for (int i = 0; i < n; ++i)
             {
+                const float revMix = smRev.getNextValue();
+                const float dryG = 1.0f - revMix * 0.22f;
+                const float wetG = revMix * 0.72f;
                 L[i] = L[i] * dryG + revTmpL[static_cast<size_t> (i)] * wetG;
                 R[i] = R[i] * dryG + revTmpR[static_cast<size_t> (i)] * wetG;
             }
@@ -355,10 +420,12 @@ public:
         // 8. Dry/Wet & Clean Transparent Safety Limiter (0% color below -1 dBFS)
         for (int i = 0; i < n; ++i)
         {
-            float l = (dryBufL[static_cast<size_t> (i)] * (1.0f - p.dryWet) + L[i] * p.dryWet) * outGain;
-            float r = (dryBufR[static_cast<size_t> (i)] * (1.0f - p.dryWet) + R[i] * p.dryWet) * outGain;
+            const float outGain = smOut.getNextValue();
+            const float dryWet  = smDryWet.getNextValue();
+            float l = (dryBufL[static_cast<size_t> (i)] * (1.0f - dryWet) + L[i] * dryWet) * outGain;
+            float r = (dryBufR[static_cast<size_t> (i)] * (1.0f - dryWet) + R[i] * dryWet) * outGain;
             const float absPk = juce::jmax (std::abs (l), std::abs (r));
-            limEnv = (absPk > limEnv) ? (limEnv + 0.45f * (absPk - limEnv)) : (limEnv * 0.9990f);
+            limEnv = (absPk > limEnv) ? (limEnv + limAtk * (absPk - limEnv)) : (limEnv * limRel);
             if (limEnv > 0.89f)
             {
                 const float g = 0.89f / limEnv;
@@ -511,6 +578,12 @@ private:
     double dblPh = 0.0, ringPh = 0.0, carPh1 = 0.0, carPh2 = 0.0, carPh3 = 0.0;
     float hpfL = 0.0f, hpfR = 0.0f, lpfL = 0.0f, lpfR = 0.0f;
     float gateEnv = 0.0f, compEnv = 0.0f, srrL = 0.0f, srrR = 0.0f, srrCnt = 0.0f, limEnv = 0.0f, lastGR = 0.0f;
+    float dcL = 0.0f, dcR = 0.0f;
+    float gateAtk = 0.04f, gateRel = 0.996f, compAtk = 0.06f, compRel = 0.9992f, vocAtk = 0.12f, limAtk = 0.45f, limRel = 0.9990f;
+    juce::SmoothedValue<float> smIn, smBite, smTube, smOut, smSmash, smVoc, smRing, smPitch, smDbl, smHarsh, smCrush, smSlapFb, smSlapMix, smRev, smDryWet;
+    bool  snapSmoothing = true, slapFading = false;
+    float slapFade = 0.0f, slapFadeInc = 0.001f;
+    int   slapCurL = 32, slapCurR = 32, slapNewL = 32, slapNewR = 32;
     uint32_t rng = 0x1337beefu;
     DattorroVoxReverb reverb;
 };

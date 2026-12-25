@@ -25,7 +25,7 @@ public:
     bool acceptsMidi() const override  { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.0; }
+    double getTailLengthSeconds() const override;
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -79,6 +79,9 @@ public:
 
 private:
     void setParamPlain (const juce::String& pid, float plainVal);
+    void applyState (const void* data, int sizeInBytes, bool restoreMidiLearn);
+    void writeMidiLearnToXml (juce::XmlElement& parent) const;
+    void readMidiLearnFromXml (const juce::XmlElement& parent);
 
     HellgateVox::HellgateVoxEngine engine;
     float activeMidiNote = -1.0f;
@@ -91,6 +94,8 @@ private:
     mutable juce::CriticalSection metaLock;
     juce::String currentPresetName { "Suicide Whisper Crusher" };
     juce::String currentPresetCategory { "Whisper Crushers" };
+    int          currentFactoryIdx = -1; // Identity of the loaded preset (names are not unique)
+    juce::File   currentPresetFile;
 
     std::vector<juce::MemoryBlock> undoStack;
     juce::MemoryBlock slotAState, slotBState;

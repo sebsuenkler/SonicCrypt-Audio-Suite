@@ -30,6 +30,23 @@ struct PresetEntry
     juce::File file;
 };
 
+// Files written by earlier versions can hold several generations of the same element: the last one is the newest.
+inline juce::XmlElement* getLastChildByName (const juce::XmlElement& parent, juce::StringRef tag) noexcept
+{
+    auto* found = parent.getChildByName (tag);
+    for (auto* e = found; e != nullptr; e = e->getNextElementWithTagName (tag)) found = e;
+    return found;
+}
+
+// Only the parameters belong into the APVTS tree; anything else would be saved again as a stale duplicate.
+inline juce::ValueTree getParameterState (const juce::XmlElement& xml)
+{
+    auto vt = juce::ValueTree::fromXml (xml);
+    for (int i = vt.getNumChildren(); --i >= 0;)
+        if (! vt.getChild (i).hasType ("PARAM")) vt.removeChild (i, nullptr);
+    return vt;
+}
+
 inline const juce::StringArray& getPresetCategories()
 {
     static const juce::StringArray cats {
@@ -191,7 +208,7 @@ public:
         if (! file.existsAsFile()) return false;
         if (auto xml = juce::XmlDocument::parse (file))
         {
-            auto* m = xml->getChildByName ("HgVoxMeta"); if (m == nullptr) m = xml->createNewChildElement ("HgVoxMeta");
+            auto* m = getLastChildByName (*xml, "HgVoxMeta"); if (m == nullptr) m = xml->createNewChildElement ("HgVoxMeta");
             m->setAttribute ("favorite", m->getIntAttribute ("favorite", 0) != 0 ? 0 : 1);
             return xml->writeTo (file);
         }
@@ -208,7 +225,7 @@ public:
         {
             PresetEntry e; e.isFactory = false; e.file = file; e.name = file.getFileNameWithoutExtension(); e.category = "Whisper Crushers";
             if (auto xml = juce::XmlDocument::parse (file))
-                if (const auto* m = xml->getChildByName ("HgVoxMeta"))
+                if (const auto* m = getLastChildByName (*xml, "HgVoxMeta"))
                 {
                     if (m->getStringAttribute ("name").isNotEmpty()) e.name = m->getStringAttribute ("name");
                     if (m->getStringAttribute ("category").isNotEmpty()) e.category = m->getStringAttribute ("category");

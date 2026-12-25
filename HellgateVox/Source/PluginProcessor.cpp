@@ -59,10 +59,27 @@ bool HellgateVoxAudioProcessor::isBusesLayoutSupported (const BusesLayout& layou
     return (out == juce::AudioChannelSet::stereo()) && (in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo());
 }
 
-void HellgateVoxAudioProcessor::prepareToPlay (double sampleRate, int)
+void HellgateVoxAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    engine.prepare (sampleRate);
+    engine.prepare (sampleRate, samplesPerBlock);
     activeMidiNote = -1.0f;
+}
+
+double HellgateVoxAudioProcessor::getTailLengthSeconds() const
+{
+    auto raw = [this] (const char* pid) { return static_cast<double> (apvts.getRawParameterValue (pid)->load()); };
+    double tail = 0.0;
+    if (raw ("slapMix") > 0.5) // Cross-fed delay: 1.0x / 1.28x slap time per pass, down to -60 dB
+    {
+        const double t = raw ("slapMs") * 0.001 * 1.14;
+        tail += t * (2.0 - 6.91 / std::log (juce::jlimit (0.001, 0.95, raw ("slapFb") * 0.01)));
+    }
+    if (raw ("revMix") > 0.5) // One tank half: about 0.36 s * scale, two decay stages
+    {
+        const double sz = raw ("revSize") * 0.01;
+        tail += 0.48 * (0.60 + 0.56 * sz) * (1.0 - 6.91 / (2.0 * std::log (0.35 + 0.53 * std::pow (sz, 0.78))));
+    }
+    return juce::jlimit (3.0, 60.0, tail);
 }
 
 void HellgateVoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -158,15 +175,15 @@ bool HellgateVoxAudioProcessor::undoLastChange()
 {
     if (undoStack.empty()) return false;
     auto mb = std::move (undoStack.back()); undoStack.pop_back();
-    setStateInformation (mb.getData(), static_cast<int> (mb.getSize()));
+    applyState (mb.getData(), static_cast<int> (mb.getSize()), false);
     return true;
 }
 
 void HellgateVoxAudioProcessor::toggleABSlot()
 {
     juce::MemoryBlock cur; getStateInformation (cur);
-    if (! slotBActive) { slotAState = cur; slotBActive = true;  if (slotBState.getSize() > 0) setStateInformation (slotBState.getData(), static_cast<int> (slotBState.getSize())); }
-    else               { slotBState = cur; slotBActive = false; if (slotAState.getSize() > 0) setStateInformation (slotAState.getData(), static_cast<int> (slotAState.getSize())); }
+    if (! slotBActive) { slotAState = cur; slotBActive = true;  if (slotBState.getSize() > 0) applyState (slotBState.getData(), static_cast<int> (slotBState.getSize()), false); }
+    else               { slotBState = cur; slotBActive = false; if (slotAState.getSize() > 0) applyState (slotAState.getData(), static_cast<int> (slotAState.getSize()), false); }
 }
 
 void HellgateVoxAudioProcessor::copyToOtherABSlot()
@@ -200,7 +217,7 @@ void HellgateVoxAudioProcessor::loadFactoryPreset (int idx)
     if (idx >= 0 && idx < static_cast<int> (tbl.size()))
     {
         const auto& info = tbl[static_cast<size_t> (idx)];
-        { const juce::ScopedLock sl (metaLock); currentPresetName = info.name; currentPresetCategory = info.category; }
+        { const juce::ScopedLock sl (metaLock); currentPresetName = info.name; currentPresetCategory = info.category; currentFactoryIdx = idx; currentPresetFile = juce::File(); }
         HellgateVox::applyFactoryPreset (info, [this] (const juce::String& pid, float v) { setParamPlain (pid, v); });
     }
 }
@@ -208,12 +225,25 @@ void HellgateVoxAudioProcessor::loadFactoryPreset (int idx)
 void HellgateVoxAudioProcessor::stepPreset (int delta)
 {
     const auto all = presetManager.scanAllPresets(); if (all.empty()) return;
-    const auto cur = getCurrentPresetName(); int idx = -1;
-    for (int i = 0; i < static_cast<int> (all.size()); ++i) if (all[static_cast<size_t> (i)].name == cur) { idx = i; break; }
+    juce::String cur; int curIdx = -1; juce::File curFile;
+    { const juce::ScopedLock sl (metaLock); cur = currentPresetName; curIdx = currentFactoryIdx; curFile = currentPresetFile; }
+    int idx = -1;
+    for (int i = 0; i < static_cast<int> (all.size()); ++i)
+    {
+        const auto& e = all[static_cast<size_t> (i)];
+        if (e.name == cur && (e.isFactory ? (e.factoryIdx == curIdx) : (e.file == curFile))) { idx = i; break; }
+    }
+    if (idx < 0)
+        for (int i = 0; i < static_cast<int> (all.size()); ++i) if (all[static_cast<size_t> (i)].name == cur) { idx = i; break; }
     const int n = static_cast<int> (all.size());
-    const int next = (idx < 0) ? 0 : ((idx + delta) % n + n) % n;
-    const auto& e = all[static_cast<size_t> (next)];
-    if (e.isFactory) loadFactoryPreset (e.factoryIdx); else loadUserPresetFile (e.file);
+    int next = (idx < 0) ? 0 : ((idx + delta) % n + n) % n;
+    for (int tries = 0; tries < n; ++tries) // an unreadable user file is skipped
+    {
+        const auto& e = all[static_cast<size_t> (next)];
+        if (e.isFactory) { loadFactoryPreset (e.factoryIdx); return; }
+        if (loadUserPresetFile (e.file)) return;
+        next = ((next + (delta >= 0 ? 1 : -1)) % n + n) % n;
+    }
 }
 
 bool HellgateVoxAudioProcessor::saveUserPreset (const juce::String& name, const juce::String& cat)
@@ -222,7 +252,7 @@ bool HellgateVoxAudioProcessor::saveUserPreset (const juce::String& name, const 
     auto f = HellgateVox::PresetManager::getPresetsDir().getChildFile (safe + ".hgvox");
     std::unique_ptr<juce::XmlElement> xml (apvts.copyState().createXml()); if (xml == nullptr) return false;
     auto* m = xml->createNewChildElement ("HgVoxMeta"); m->setAttribute ("name", name); m->setAttribute ("category", cat);
-    if (xml->writeTo (f)) { const juce::ScopedLock sl (metaLock); currentPresetName = name; currentPresetCategory = cat; return true; }
+    if (xml->writeTo (f)) { const juce::ScopedLock sl (metaLock); currentPresetName = name; currentPresetCategory = cat; currentFactoryIdx = -1; currentPresetFile = f; return true; }
     return false;
 }
 
@@ -231,13 +261,19 @@ bool HellgateVoxAudioProcessor::loadUserPresetFile (const juce::File& file)
     if (! file.existsAsFile()) return false;
     if (auto xml = juce::XmlDocument::parse (file))
     {
-        if (const auto* m = xml->getChildByName ("HgVoxMeta"))
+        if (const auto* m = HellgateVox::getLastChildByName (*xml, "HgVoxMeta"))
         {
             const juce::ScopedLock sl (metaLock);
             currentPresetName = m->getStringAttribute ("name", file.getFileNameWithoutExtension());
             currentPresetCategory = m->getStringAttribute ("category", "Whisper Crushers");
         }
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        else
+        {
+            const juce::ScopedLock sl (metaLock);
+            currentPresetName = file.getFileNameWithoutExtension(); currentPresetCategory = "Whisper Crushers";
+        }
+        { const juce::ScopedLock sl (metaLock); currentFactoryIdx = -1; currentPresetFile = file; }
+        apvts.replaceState (HellgateVox::getParameterState (*xml));
         return true;
     }
     return false;
@@ -259,6 +295,30 @@ void HellgateVoxAudioProcessor::clearMidiLearnForParam (const juce::String& pid)
     for (auto& s : ccParamMap) if (s.load (std::memory_order_acquire) == p) s.store (nullptr, std::memory_order_release);
 }
 
+void HellgateVoxAudioProcessor::writeMidiLearnToXml (juce::XmlElement& parent) const
+{
+    auto* el = parent.createNewChildElement ("MidiLearn");
+    for (int cc = 0; cc < 128; ++cc)
+        if (auto* p = ccParamMap[static_cast<size_t> (cc)].load (std::memory_order_acquire))
+        {
+            auto* m = el->createNewChildElement ("Map");
+            m->setAttribute ("cc", cc); m->setAttribute ("id", p->getParameterID());
+        }
+}
+
+void HellgateVoxAudioProcessor::readMidiLearnFromXml (const juce::XmlElement& parent)
+{
+    for (auto& s : ccParamMap) s.store (nullptr, std::memory_order_relaxed);
+    if (const auto* el = HellgateVox::getLastChildByName (parent, "MidiLearn"))
+        for (const auto* m : el->getChildWithTagNameIterator ("Map"))
+        {
+            const int cc = m->getIntAttribute ("cc", -1);
+            if (cc >= 0 && cc < 128)
+                if (auto* p = apvts.getParameter (m->getStringAttribute ("id")))
+                    ccParamMap[static_cast<size_t> (cc)].store (p, std::memory_order_release);
+        }
+}
+
 void HellgateVoxAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = apvts.copyState().createXml())
@@ -266,21 +326,26 @@ void HellgateVoxAudioProcessor::getStateInformation (juce::MemoryBlock& destData
         auto* m = xml->createNewChildElement ("HgVoxMeta");
         m->setAttribute ("name", getCurrentPresetName());
         m->setAttribute ("category", getCurrentPresetCategory());
+        writeMidiLearnToXml (*xml);
         copyXmlToBinary (*xml, destData);
     }
 }
 
-void HellgateVoxAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void HellgateVoxAudioProcessor::setStateInformation (const void* data, int sizeInBytes) { applyState (data, sizeInBytes, true); }
+
+// Undo and A/B restore the sound only and keep the current MIDI Learn assignments
+void HellgateVoxAudioProcessor::applyState (const void* data, int sizeInBytes, bool restoreMidiLearn)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
-        if (const auto* m = xml->getChildByName ("HgVoxMeta"))
+        if (const auto* m = HellgateVox::getLastChildByName (*xml, "HgVoxMeta"))
         {
             const juce::ScopedLock sl (metaLock);
             currentPresetName = m->getStringAttribute ("name", "HellgateVox Patch");
             currentPresetCategory = m->getStringAttribute ("category", "Whisper Crushers");
         }
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        if (restoreMidiLearn) readMidiLearnFromXml (*xml);
+        apvts.replaceState (HellgateVox::getParameterState (*xml));
     }
 }
 
