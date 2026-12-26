@@ -20,6 +20,12 @@ Open-source VST3, AU & Standalone audio plugin suite for Dark Electro, Aggrotech
 | **KickForge** | VST3i / AU / Standalone | Modular 4-Layer Kick Synthesizer (Sub/Body Core with 3-point pitch envelope, MIDI Keytrack & Phase Lock; Mid-Punch; 6-mode Click/Transient; BPM-synced auto-ducked Industrial Rumble + 4x OS Drive/Clipper) with real-time lock-free Frequency-Link Telemetry transmitter (`CH 1–8`) and optional Inline Bass Ducking. |
 | **KickForge Ducker** | VST3 / AU / Standalone | Zero-Latency Surgical Frequency-Tracking Bass Ducker that links directly to **KickForge** (`CH 1–8`, zero DAW routing needed) or tracks any external kick via DAW Sidechain — dynamically carving only the active kick sweep, sub root, and click frequencies out of your bassline with live FFT + EQ notch visualizer and `LISTEN DELTA` auditioning. |
 
+### Using KickForge and KickForge Ducker together
+
+- **KickForge** works on its own.
+- **KickForge Ducker** is made to be used with KickForge: put KickForge on your kick track and the Ducker on your bass track, both on `CH 1`.
+- Without KickForge the Ducker does nothing in its default mode (`KickForge Link`). To use another kick, switch the source to `Ext Sidechain` and route that kick to the Ducker's sidechain input in your DAW.
+
 ---
 
 ## Prebuilt Downloads (Windows x64, macOS Universal & Linux x64)
