@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 
 class DuckerLookAndFeel : public juce::LookAndFeel_V4
 {
@@ -92,12 +93,11 @@ private:
     std::vector<std::unique_ptr<juce::Component>> rows;
 };
 
-class KickForgeDuckerAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                            private juce::Timer
+class KickForgeDuckerContentView : public juce::Component, private juce::Timer
 {
 public:
-    explicit KickForgeDuckerAudioProcessorEditor (KickForgeDuckerAudioProcessor&);
-    ~KickForgeDuckerAudioProcessorEditor() override;
+    explicit KickForgeDuckerContentView (KickForgeDuckerAudioProcessor&);
+    ~KickForgeDuckerContentView() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -136,6 +136,8 @@ private:
     std::vector<std::unique_ptr<DuckerKnob>> clickKnobs;
     std::vector<std::unique_ptr<DuckerKnob>> masterKnobs;
 
+    SonicCrypt::BrandHeader brand { "KICKFORGE DUCKER", "FREQUENCY-TRACKING BASS DUCKER",
+                                    "Ducks exactly the frequencies of your KickForge kick out of the bass. Works together with KickForge or an external sidechain." };
     std::unique_ptr<DuckerPresetOverlay> presetOverlay;
     std::unique_ptr<juce::Component>     tutorialOverlay;
     juce::Rectangle<int> cardBoxes[4], meterBox;
@@ -143,5 +145,14 @@ private:
     float smoothedIn = 0.0f;
     float smoothedOut = 0.0f;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickForgeDuckerAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickForgeDuckerContentView)
+};
+
+// Freely scalable plugin window around the content view.
+class KickForgeDuckerAudioProcessorEditor : public SonicCrypt::ScaledEditor<KickForgeDuckerContentView, 1140, 620>
+{
+public:
+    explicit KickForgeDuckerAudioProcessorEditor (KickForgeDuckerAudioProcessor& p)
+        : ScaledEditor (p, static_cast<int> (p.apvts.state.getProperty ("uiWidth", 0)),
+                        [&p] (int w, int) { p.apvts.state.setProperty ("uiWidth", w, nullptr); }) {}
 };

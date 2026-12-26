@@ -23,6 +23,8 @@ KickForgeLookAndFeel::KickForgeLookAndFeel()
 {
     setColour (juce::ResizableWindow::backgroundColourId, kBgObsidian);
     setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff160f13));
+    setColour (juce::Slider::textBoxOutlineColourId,         SonicCrypt::Palette::border);
+    setColour (juce::TextButton::buttonColourId,              juce::Colour (0xff1c1318));
     setColour (juce::PopupMenu::highlightedBackgroundColourId, kCrimson);
     setColour (juce::PopupMenu::textColourId, kTextBright);
     setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff181115));
@@ -454,12 +456,13 @@ void KickForgePresetOverlay::paint (juce::Graphics& g)
 // =============================================================================
 // Main KickForge Editor
 // =============================================================================
-KickForgeAudioProcessorEditor::KickForgeAudioProcessorEditor (KickForgeAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), scopeDisplay (p)
+KickForgeContentView::KickForgeContentView (KickForgeAudioProcessor& p)
+    : processor (p), scopeDisplay (p)
 {
     setLookAndFeel (&lnf);
     setWantsKeyboardFocus (true);
     setSize (1140, 720);
+    addAndMakeVisible (brand);
 
     // Header Controls
     prevPresetBtn.onClick = [this]
@@ -646,13 +649,13 @@ KickForgeAudioProcessorEditor::KickForgeAudioProcessorEditor (KickForgeAudioProc
     resized();
 }
 
-KickForgeAudioProcessorEditor::~KickForgeAudioProcessorEditor()
+KickForgeContentView::~KickForgeContentView()
 {
     stopTimer();
     setLookAndFeel (nullptr);
 }
 
-bool KickForgeAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
+bool KickForgeContentView::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::spaceKey)
     {
@@ -662,7 +665,7 @@ bool KickForgeAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
-void KickForgeAudioProcessorEditor::openPresetBrowser()
+void KickForgeContentView::openPresetBrowser()
 {
     presetOverlay = std::make_unique<KickForgePresetOverlay> (processor, [this] { closePresetBrowser(); });
     addAndMakeVisible (*presetOverlay);
@@ -670,13 +673,13 @@ void KickForgeAudioProcessorEditor::openPresetBrowser()
     presetOverlay->toFront (true);
 }
 
-void KickForgeAudioProcessorEditor::closePresetBrowser()
+void KickForgeContentView::closePresetBrowser()
 {
     presetOverlay.reset();
     presetBtn.setButtonText (processor.getCurrentPresetName());
 }
 
-void KickForgeAudioProcessorEditor::openTutorial()
+void KickForgeContentView::openTutorial()
 {
     closePresetBrowser();
     std::vector<SonicCrypt::TutorialStep> steps = {
@@ -755,13 +758,13 @@ void KickForgeAudioProcessorEditor::openTutorial()
     tutorialOverlay->grabKeyboardFocus();
 }
 
-void KickForgeAudioProcessorEditor::closeTutorial()
+void KickForgeContentView::closeTutorial()
 {
     tutorialOverlay.reset();
     grabKeyboardFocus();
 }
 
-void KickForgeAudioProcessorEditor::timerCallback()
+void KickForgeContentView::timerCallback()
 {
     scopeDisplay.updateData();
     const auto snap = processor.getUiSnapshot();
@@ -774,13 +777,13 @@ void KickForgeAudioProcessorEditor::timerCallback()
     repaint (inlineBox);
 }
 
-void KickForgeAudioProcessorEditor::resized()
+void KickForgeContentView::resized()
 {
     auto area = getLocalBounds().reduced (10);
 
     // 1. Header (50px)
     auto header = area.removeFromTop (48);
-    header.removeFromLeft (296); // Logo + Title
+    brand.setBounds (header.removeFromLeft (296).withTrimmedRight (6).withTrimmedTop (1).withHeight (44));
     prevPresetBtn.setBounds (header.removeFromLeft (26).reduced (1, 10));
     presetBtn.setBounds     (header.removeFromLeft (180).reduced (2, 10));
     nextPresetBtn.setBounds (header.removeFromLeft (26).reduced (1, 10));
@@ -944,7 +947,7 @@ void KickForgeAudioProcessorEditor::resized()
         tutorialOverlay->setBounds (getLocalBounds());
 }
 
-void KickForgeAudioProcessorEditor::paint (juce::Graphics& g)
+void KickForgeContentView::paint (juce::Graphics& g)
 {
     g.fillAll (kBgObsidian);
 
@@ -955,15 +958,6 @@ void KickForgeAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillRect (headerBar);
     g.setColour (kCrimson.withAlpha (0.55f));
     g.drawHorizontalLine (58, 0.0f, static_cast<float> (getWidth()));
-
-    // Official SonicCrypt Vector Logo + Plugin Title
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (12.0f, 8.0f, 168.0f, 22.0f), kCrimsonGlow);
-    g.setFont (juce::FontOptions (15.5f, juce::Font::bold));
-    g.setColour (kTextBright);
-    g.drawText ("KICKFORGE", 184, 8, 118, 22, juce::Justification::centredLeft);
-    g.setFont (juce::FontOptions (9.4f, juce::Font::plain));
-    g.setColour (kTextDim);
-    g.drawText ("MODULAR KICK SYNTH  |  4x OS  |  FREQ-LINK TX", 14, 33, 286, 14, juce::Justification::centredLeft);
 
     // Draw panel helper
     auto drawCard = [&] (const juce::Rectangle<int>& box, const juce::String& title, juce::Colour accent)

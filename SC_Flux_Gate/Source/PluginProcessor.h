@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Flux Gate
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025-2026 Sebastian Sünkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -62,8 +62,8 @@ public:
     void loadPresetFile(const juce::File& file);
 
     // GUI Data
-    int lastUIWidth = 1000;
-    int lastUIHeight = 600;
+    int lastUIWidth = 1060;
+    int lastUIHeight = 680;
 
     static constexpr int maxPatternSteps = 32;
     std::vector<float> getPatternForDisplay() const;

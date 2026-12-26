@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 #include <JuceHeader.h>
 #include <array>
 #include <memory>
@@ -30,6 +31,8 @@ public:
         setColour (juce::ComboBox::outlineColourId,           kSteelBorder);
         setColour (juce::ComboBox::arrowColourId,             kCrimsonGlow);
         setColour (juce::PopupMenu::backgroundColourId,       juce::Colour (0xff120c0f));
+        setColour (juce::Slider::textBoxOutlineColourId,         SonicCrypt::Palette::border);
+        setColour (juce::TextButton::buttonColourId,              juce::Colour (0xff1c1318));
         setColour (juce::PopupMenu::textColourId,             kCyberWhite);
         setColour (juce::PopupMenu::highlightedBackgroundColourId, kCrimsonCore);
         setColour (juce::TextEditor::backgroundColourId,      juce::Colour (0xff0b080a));
@@ -186,6 +189,8 @@ private:
     HellgateVoxLookAndFeel lnf;
     juce::Image carbonTex;
 
+    SonicCrypt::BrandHeader brand { "HELLGATE VOX", "",
+                                    "Vocal effects and 16-band vocoder for harsh, dark and robotic voices.", SonicCrypt::Palette::crimsonGlow };
     juce::Rectangle<int> headerRect, scopeRect, meterRect;
     std::array<juce::Rectangle<int>, 5> cards;
 
@@ -211,7 +216,7 @@ class HellgateVoxAudioProcessorEditor : public juce::AudioProcessorEditor, priva
 {
 public:
     explicit HellgateVoxAudioProcessorEditor (HellgateVoxAudioProcessor&);
-    ~HellgateVoxAudioProcessorEditor() override = default;
+    ~HellgateVoxAudioProcessorEditor() override;
     void paint (juce::Graphics&) override {}
     void resized() override;
     void applyZoomScale (float scale);

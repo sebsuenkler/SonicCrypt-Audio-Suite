@@ -1526,6 +1526,7 @@ NoctilithMainContentView::NoctilithMainContentView (NoctilithAudioProcessor& p, 
       seqMatrix (p),
       miniKeyboard (p)
 {
+    addAndMakeVisible (brand);
     // --- Header Controls ---
     auto stylePresetArrow = [this] (juce::TextButton& b, int delta)
     {
@@ -2384,17 +2385,6 @@ void NoctilithMainContentView::paint (juce::Graphics& g)
     g.setColour (LNF::kStoneBorder);
     g.drawRoundedRectangle (headerRect.toFloat(), 8.0f, 1.3f);
 
-    // Blood-red monolith accent pillar
-    g.setColour (LNF::kBloodCrimson);
-    g.fillRoundedRectangle (static_cast<float> (headerRect.getX() + 12), static_cast<float> (headerRect.getY() + 10), 5.0f, 36.0f, 2.0f);
-
-    g.setFont (juce::Font (juce::FontOptions (22.0f).withStyle ("Bold")));
-    g.setColour (LNF::kBoneWhite);
-    g.drawText ("NOCTILITH", juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 5), 185.0f, 24.0f),
-                juce::Justification::centredLeft);
-
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 26), static_cast<float> (headerRect.getY() + 31), 162.0f, 18.0f), LNF::kBloodGlow);
-
     // Live Voice Counter & Stereo Blood-Crimson Peak Meter in Header
     if (! meterRect.isEmpty())
     {
@@ -2507,6 +2497,7 @@ void NoctilithMainContentView::resized()
 
     // 1. Header Bar (56px)
     headerRect = b.removeFromTop (56);
+    brand.setBounds (headerRect.getX() + 10, headerRect.getY() + 6, 232, 44);
     b.removeFromTop (8);
 
     auto hr = headerRect.reduced (10, 8);
@@ -2851,6 +2842,7 @@ NoctilithAudioProcessorEditor::NoctilithAudioProcessorEditor (NoctilithAudioProc
           setSize (w, h);
       })
 {
+    const int lastWidth = p.apvts.state.getProperty ("uiWidth", NoctilithMainContentView::kBaseWidth); // read first: resizing below stores the size
     setLookAndFeel (&lookAndFeel);
     addAndMakeVisible (contentView);
 
@@ -2859,12 +2851,14 @@ NoctilithAudioProcessorEditor::NoctilithAudioProcessorEditor (NoctilithAudioProc
                                          / static_cast<double> (NoctilithMainContentView::kBaseHeight));
     setResizeLimits (952, 654, 2720, 1868);
 
-    setSize (NoctilithMainContentView::kBaseWidth, NoctilithMainContentView::kBaseHeight);
+    setSize (lastWidth, juce::roundToInt (static_cast<double> (lastWidth) * NoctilithMainContentView::kBaseHeight / NoctilithMainContentView::kBaseWidth));
+    sendLookAndFeelChange(); // value boxes pick up the suite colours
     startTimerHz (30);
 }
 
 NoctilithAudioProcessorEditor::~NoctilithAudioProcessorEditor()
 {
+    static_cast<NoctilithAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr); // loading a preset may have replaced it
     stopTimer();
     setLookAndFeel (nullptr);
 }
@@ -2881,6 +2875,9 @@ void NoctilithAudioProcessorEditor::paint (juce::Graphics& g)
 
 void NoctilithAudioProcessorEditor::resized()
 {
+    if (getWidth() > 100)
+        static_cast<NoctilithAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
+
     const float sx = static_cast<float> (getWidth())  / static_cast<float> (NoctilithMainContentView::kBaseWidth);
     const float sy = static_cast<float> (getHeight()) / static_cast<float> (NoctilithMainContentView::kBaseHeight);
     const float s  = juce::jmin (sx, sy);

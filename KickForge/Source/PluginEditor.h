@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 
 class KickForgeLookAndFeel : public juce::LookAndFeel_V4
 {
@@ -90,12 +91,11 @@ private:
     std::vector<std::unique_ptr<juce::Component>> rows;
 };
 
-class KickForgeAudioProcessorEditor : public juce::AudioProcessorEditor,
-                                      private juce::Timer
+class KickForgeContentView : public juce::Component, private juce::Timer
 {
 public:
-    explicit KickForgeAudioProcessorEditor (KickForgeAudioProcessor&);
-    ~KickForgeAudioProcessorEditor() override;
+    explicit KickForgeContentView (KickForgeAudioProcessor&);
+    ~KickForgeContentView() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -180,6 +180,8 @@ private:
     std::vector<std::unique_ptr<KickForgeKnob>> inlineDuckKnobs;
 
     // Preset Browser & Tutorial Overlays
+    SonicCrypt::BrandHeader brand { "KICKFORGE", "MODULAR KICK SYNTH  |  4x OS",
+                                    "Modular kick drum synthesizer with four layers, 4x oversampling and a frequency link to the KickForge Ducker." };
     std::unique_ptr<KickForgePresetOverlay> presetOverlay;
     std::unique_ptr<juce::Component>        tutorialOverlay;
 
@@ -187,5 +189,14 @@ private:
     juce::Rectangle<int> masterBox, inlineBox, layerBoxes[4];
     float smoothedPeak = 0.0f;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickForgeAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickForgeContentView)
+};
+
+// Freely scalable plugin window around the content view.
+class KickForgeAudioProcessorEditor : public SonicCrypt::ScaledEditor<KickForgeContentView, 1140, 720>
+{
+public:
+    explicit KickForgeAudioProcessorEditor (KickForgeAudioProcessor& p)
+        : ScaledEditor (p, static_cast<int> (p.apvts.state.getProperty ("uiWidth", 0)),
+                        [&p] (int w, int) { p.apvts.state.setProperty ("uiWidth", w, nullptr); }) {}
 };

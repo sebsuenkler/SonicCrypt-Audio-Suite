@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Seq
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025-2026 Sebastian Sünkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -24,42 +24,16 @@
 #include "PluginEditor.h"
 #include "SonicCryptTutorialOverlay.h"
 
-static const int BASE_WIDTH = 1150;
-static const int BASE_HEIGHT = 650;
 
-NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioProcessor& p)
-    : AudioProcessorEditor(&p), audioProcessor(p)
+SeqContentView::SeqContentView(NewProjectAudioProcessor& p)
+    : audioProcessor(p)
 {
-    setResizable(true, true);
-    setResizeLimits(1000, 600, 1920, 1080);
+    using namespace SonicCrypt;
+    setLookAndFeel(&lnf);
+    addAndMakeVisible(brand);
 
-    setSize(audioProcessor.lastUIWidth, audioProcessor.lastUIHeight);
-
-    getLookAndFeel().setColour(juce::Slider::thumbColourId, sonicAccent);
-    getLookAndFeel().setColour(juce::Slider::rotarySliderFillColourId, sonicAccent);
-    getLookAndFeel().setColour(juce::Slider::rotarySliderOutlineColourId, sonicHeader.brighter(0.1f));
-    getLookAndFeel().setColour(juce::ComboBox::backgroundColourId, sonicHeader.brighter(0.1f));
-    getLookAndFeel().setColour(juce::ComboBox::textColourId, sonicText);
-    getLookAndFeel().setColour(juce::ComboBox::arrowColourId, sonicAccent);
-    getLookAndFeel().setColour(juce::ToggleButton::tickColourId, sonicAccent);
-    getLookAndFeel().setColour(juce::ToggleButton::tickDisabledColourId, sonicText.darker(0.5f));
-    getLookAndFeel().setColour(juce::ToggleButton::textColourId, sonicText);
-
-    auto logoImg = juce::ImageCache::getFromMemory(BinaryData::logo_png, BinaryData::logo_pngSize);
-    if (logoImg.isValid()) {
-        logoImage = logoImg;
-        logoButton.setImages(false, true, true, logoImg, 1.0f, juce::Colours::transparentBlack, logoImg, 1.0f, juce::Colours::white.withAlpha(0.2f), logoImg, 1.0f, juce::Colours::transparentBlack);
-    }
-    logoButton.onClick = [] { juce::URL("https://www.soniccrypt.org").launchInDefaultBrowser(); };
-    addAndMakeVisible(logoButton);
-
-    addAndMakeVisible(presetGroup);
-    presetGroup.setColour(juce::GroupComponent::outlineColourId, sonicHeader);
-    presetGroup.setColour(juce::GroupComponent::textColourId, sonicText);
-
-    addAndMakeVisible(presetListBox);
-    presetListBox.setRowHeight(25);
-    presetListBox.setColour(juce::ListBox::backgroundColourId, juce::Colours::black.withAlpha(0.3f));
+    // Sidebar with the preset library
+    addAndMakeVisible(presetListBox); presetListBox.setRowHeight(24);
 
     presetListModel = std::make_unique<PresetListComponent>(presetListBox, [this](juce::File file) {
         audioProcessor.loadPresetFile(file);
@@ -71,30 +45,19 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
     presetListModel->refresh(audioProcessor.getPresetFolder());
 
     addAndMakeVisible(savePresetButton);
-    savePresetButton.setColour(juce::TextButton::buttonColourId, sonicAccent);
-    savePresetButton.setColour(juce::TextButton::textColourOffId, sonicBgDark);
+    savePresetButton.setColour(juce::TextButton::buttonColourId, Palette::crimson);
     savePresetButton.onClick = [this] { openSavePresetDialog(); };
 
     addAndMakeVisible(refreshButton);
-    refreshButton.setColour(juce::TextButton::buttonColourId, sonicHeader);
     refreshButton.onClick = [this] { presetListModel->refresh(audioProcessor.getPresetFolder()); };
-
-    addAndMakeVisible(copyrightBtn);
-    copyrightBtn.setButtonText(juce::CharPointer_UTF8("\xc2\xa9 2025 SonicCrypt."));
-    copyrightBtn.setColour(juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
-    copyrightBtn.setColour(juce::TextButton::textColourOffId, sonicText.darker(0.4f));
-    copyrightBtn.onClick = [this] { aboutOverlay.setVisible(true); aboutOverlay.toFront(true); };
 
     auto setupLabel = [this](juce::Label& l) {
         l.setJustificationType(juce::Justification::centredLeft);
-        l.setColour(juce::Label::textColourId, sonicText.darker(0.2f));
+        l.setColour(juce::Label::textColourId, Palette::dim); l.setFont(boldFont(11.0f));
         };
 
     auto setupTab = [this](juce::TextButton& b, int idx) {
         b.setClickingTogglesState(true); b.setRadioGroupId(1001);
-        b.setColour(juce::TextButton::buttonColourId, sonicHeader);
-        b.setColour(juce::TextButton::buttonOnColourId, sonicAccent);
-        b.setColour(juce::TextButton::textColourOnId, sonicBgDark);
         b.onClick = [this, idx] { selectLayer(idx); };
         addAndMakeVisible(b);
         };
@@ -110,9 +73,9 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
     addAndMakeVisible(layerActiveToggle);
     layerActiveToggle.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.isActive = layerActiveToggle.getToggleState(); audioProcessor.notifyStateChanged(); };
 
-    addAndMakeVisible(genAllBtn); genAllBtn.setColour(juce::TextButton::buttonColourId, sonicAccent); genAllBtn.setColour(juce::TextButton::textColourOffId, sonicBgDark); genAllBtn.onClick = [this] { randomizePattern(true); };
-    addAndMakeVisible(genCurrBtn); genCurrBtn.setColour(juce::TextButton::buttonColourId, sonicHeader.brighter(0.2f)); genCurrBtn.setColour(juce::TextButton::textColourOffId, sonicText); genCurrBtn.onClick = [this] { randomizePattern(false); };
-    addAndMakeVisible(chaosToggle);
+    addAndMakeVisible(genAllBtn); genAllBtn.setColour(juce::TextButton::buttonColourId, Palette::crimson); genAllBtn.onClick = [this] { randomizePattern(true); };
+    addAndMakeVisible(genCurrBtn); genCurrBtn.onClick = [this] { randomizePattern(false); };
+    addAndMakeVisible(chaosToggle); chaosToggle.setColour(juce::ToggleButton::tickColourId, Palette::amber);
 
     addAndMakeVisible(midiDragBtn);
     midiDragBtn.onDragStartCallback = [this]() {
@@ -136,7 +99,7 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
 
     addAndMakeVisible(transLabel); setupLabel(transLabel); addAndMakeVisible(transSlider); addAndMakeVisible(transLock);
     transSlider.setSliderStyle(juce::Slider::IncDecButtons); transSlider.setRange(-24.0, 24.0, 1.0);
-    transSlider.setColour(juce::Slider::textBoxTextColourId, sonicText); transSlider.setColour(juce::Slider::textBoxBackgroundColourId, sonicHeader.brighter(0.1f));
+    transSlider.setColour(juce::Slider::textBoxBackgroundColourId, Palette::field); transSlider.setColour(juce::Slider::textBoxOutlineColourId, Palette::border); transSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 64, 22);
     transSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.transpose = (int)transSlider.getValue(); audioProcessor.notifyStateChanged(); };
     transLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.transLocked = transLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
@@ -147,7 +110,7 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
 
     addAndMakeVisible(stepsLabel); setupLabel(stepsLabel); addAndMakeVisible(stepsSlider); addAndMakeVisible(stepsLock);
     stepsSlider.setSliderStyle(juce::Slider::IncDecButtons); stepsSlider.setRange(1.0, 32.0, 1.0);
-    stepsSlider.setColour(juce::Slider::textBoxTextColourId, sonicText); stepsSlider.setColour(juce::Slider::textBoxBackgroundColourId, sonicHeader.brighter(0.1f));
+    stepsSlider.setColour(juce::Slider::textBoxBackgroundColourId, Palette::field); stepsSlider.setColour(juce::Slider::textBoxOutlineColourId, Palette::border); stepsSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 64, 22);
     stepsSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.numSteps = (int)stepsSlider.getValue(); repaint(); audioProcessor.notifyStateChanged(); };
     stepsLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.stepsLocked = stepsLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
@@ -158,38 +121,34 @@ NewProjectAudioProcessorEditor::NewProjectAudioProcessorEditor(NewProjectAudioPr
 
     addAndMakeVisible(octLabel); setupLabel(octLabel); addAndMakeVisible(octSlider); addAndMakeVisible(octLock);
     octSlider.setSliderStyle(juce::Slider::IncDecButtons); octSlider.setRange(1.0, 4.0, 1.0);
-    octSlider.setColour(juce::Slider::textBoxTextColourId, sonicText); octSlider.setColour(juce::Slider::textBoxBackgroundColourId, sonicHeader.brighter(0.1f));
+    octSlider.setColour(juce::Slider::textBoxBackgroundColourId, Palette::field); octSlider.setColour(juce::Slider::textBoxOutlineColourId, Palette::border); octSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 64, 22);
     octSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.octaveRange = (int)octSlider.getValue(); audioProcessor.notifyStateChanged(); };
     octLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.octLocked = octLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(gateLabel); setupLabel(gateLabel); gateLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(gateSlider); addAndMakeVisible(gateLock);
-    gateSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); gateSlider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 20); gateSlider.setRange(0.1, 2.0, 0.01);
-    gateSlider.setColour(juce::Slider::textBoxTextColourId, sonicText);
+    gateSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); gateSlider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 16); gateSlider.setRange(0.1, 2.0, 0.01);
+    gateSlider.setColour(juce::Slider::rotarySliderFillColourId, Palette::amber);
     gateSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.gateLength = (float)gateSlider.getValue(); audioProcessor.notifyStateChanged(); };
     gateLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.gateLocked = gateLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
     addAndMakeVisible(swingLabel); setupLabel(swingLabel); swingLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(swingSlider); addAndMakeVisible(swingLock);
-    swingSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); swingSlider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 20); swingSlider.setRange(0.0, 0.5, 0.01);
-    swingSlider.setColour(juce::Slider::textBoxTextColourId, sonicText);
+    swingSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); swingSlider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 60, 16); swingSlider.setRange(0.0, 0.5, 0.01);
+    swingSlider.setColour(juce::Slider::rotarySliderFillColourId, Palette::amber);
     swingSlider.onValueChange = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.swing = (float)swingSlider.getValue(); audioProcessor.notifyStateChanged(); };
     swingLock.onClick = [this] { audioProcessor.getSequencerData().layers[currentLayerIndex].settings.swingLocked = swingLock.getToggleState(); audioProcessor.notifyStateChanged(); };
 
-    addAndMakeVisible(aboutOverlay); aboutOverlay.setVisible(false);
-
-    guideBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff122830));
-    guideBtn.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff3ad8ff));
+    guideBtn.setColour(juce::TextButton::textColourOffId, Palette::cyan);
     guideBtn.onClick = [this] { openTutorial(); };
     addAndMakeVisible(guideBtn);
-    updateUIFromData(); 
+        updateUIFromData(); 
     startTimerHz(30);
-    constructorFinished = true;
 }
 
-NewProjectAudioProcessorEditor::~NewProjectAudioProcessorEditor() { stopTimer(); }
+SeqContentView::~SeqContentView() { stopTimer(); setLookAndFeel(nullptr); }
 
-void NewProjectAudioProcessorEditor::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+void SeqContentView::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
     auto scrollCombo = [&](juce::ComboBox& combo) {
         if (combo.getBounds().contains(e.getPosition())) {
@@ -206,171 +165,99 @@ void NewProjectAudioProcessorEditor::mouseWheelMove(const juce::MouseEvent& e, c
     scrollCombo(rootCombo);
 }
 
-void NewProjectAudioProcessorEditor::paint(juce::Graphics& g)
+void SeqContentView::paint(juce::Graphics& g)
 {
-    g.fillAll(sonicBgDark);
-
-    float scale = (float)getWidth() / (float)BASE_WIDTH;
-    int sidebarW = (int)(220 * scale);
-    int mainX = sidebarW + (int)(10 * scale);
-    int headerHeight = (int)(260 * scale);
-
-    g.setColour(sonicHeader.darker(0.2f));
-    g.fillRect(0, 0, sidebarW, getHeight());
-    g.setColour(sonicAccent.withAlpha(0.2f)); g.drawVerticalLine(sidebarW, 0.0f, (float)getHeight());
-
-    auto mainArea = getLocalBounds().withTrimmedLeft(mainX);
-    auto controlArea = mainArea.removeFromTop(headerHeight);
-    auto sequencerArea = mainArea.reduced((int)(10 * scale));
-
-    g.setColour(sonicHeader); g.fillRect(controlArea);
-    g.setColour(sonicAccent.withAlpha(0.3f)); g.drawRect(controlArea.toFloat(), 1.0f);
+    using namespace SonicCrypt;
+    g.fillAll(Palette::obsidian);
+    drawHeaderBar(g, getWidth());
+    drawCard(g, presetCard, "PRESETS", Palette::crimsonGlow);
+    drawCard(g, layerCard, "1. PATTERN SETTINGS", Palette::crimsonGlow);
+    drawCard(g, grooveCard, "2. GROOVE", Palette::amber);
+    drawCard(g, genCard, "3. GENERATE & EXPORT", Palette::cyan);
+    drawCard(g, seqCard, "STEP SEQUENCER   |   CLICK = ON / OFF   |   DRAG = PITCH", Palette::crimsonGlow);
 
     auto& layer = audioProcessor.getSequencerData().layers[currentLayerIndex];
-    int numSteps = layer.settings.numSteps; if (numSteps < 1) numSteps = 1;
-    float stepWidth = (float)sequencerArea.getWidth() / (float)numSteps;
-    float height = (float)sequencerArea.getHeight();
-    int playStep = audioProcessor.getCurrentStepForLayer(currentLayerIndex);
+    const int numSteps = juce::jmax(1, layer.settings.numSteps);
+    const auto area = seqRect.toFloat();
+    const float stepWidth = area.getWidth() / (float)numSteps;
+    const int playStep = audioProcessor.getCurrentStepForLayer(currentLayerIndex);
 
+    g.setColour(juce::Colour(0xff0b0709)); g.fillRoundedRectangle(area.expanded(3.0f), 4.0f);
     for (int i = 0; i < numSteps; ++i) {
-        juce::Rectangle<float> stepRect(sequencerArea.getX() + i * stepWidth, (float)sequencerArea.getY(), stepWidth - (2.0f * scale), height);
-        bool isActive = layer.steps[i].active; int noteOffset = layer.steps[i].noteOffset;
-        juce::Colour stepColor = isActive ? sonicAccent : sonicHeader.brighter(0.2f);
-        if (i == playStep) stepColor = juce::Colours::white;
+        const juce::Rectangle<float> slot(area.getX() + (float)i * stepWidth + 1.0f, area.getY(), stepWidth - 2.0f, area.getHeight());
+        const bool on = layer.steps[i].active;
+        const bool now = i == playStep;
+        g.setColour(on ? Palette::crimson.withAlpha(0.16f) : juce::Colour((i / 4) % 2 == 0 ? 0xff1a1216 : 0xff140e12));
+        g.fillRoundedRectangle(slot, 2.5f);
 
-        g.setColour(stepColor.withAlpha(isActive ? 0.3f : 0.1f)); g.fillRect(stepRect);
-        float normalizedPitch = juce::jlimit(0.0f, 1.0f, juce::jmap((float)noteOffset, -24.0f, 24.0f, 0.0f, 1.0f));
-        float barHeight = stepRect.getHeight() * normalizedPitch;
-        float yPos = stepRect.getBottom() - barHeight;
-        if (barHeight < 4.0f) { barHeight = 4.0f; yPos = stepRect.getBottom() - 4.0f; }
-
-        g.setColour(stepColor); g.fillRect(stepRect.getX(), yPos, stepRect.getWidth(), barHeight);
-        g.setColour(sonicBgDark); g.drawRect(stepRect, 1.0f);
-        if (i % 4 == 0 && i > 0) {
-            g.setColour(sonicText.withAlpha(0.2f));
-            g.drawVerticalLine((int)stepRect.getX() - 1, (float)sequencerArea.getY(), (float)sequencerArea.getBottom());
-        }
+        const float pitch = juce::jlimit(0.0f, 1.0f, juce::jmap((float)layer.steps[i].noteOffset, -24.0f, 24.0f, 0.0f, 1.0f));
+        const float barH = juce::jmax(4.0f, slot.getHeight() * pitch);
+        const auto bar = slot.withTop(slot.getBottom() - barH);
+        if (on) g.setGradientFill(juce::ColourGradient(now ? juce::Colours::white : Palette::crimsonGlow, 0.0f, bar.getY(), Palette::crimson.darker(0.6f), 0.0f, area.getBottom(), false));
+        else    g.setColour(now ? Palette::dim.withAlpha(0.55f) : juce::Colour(0xff2c2026));
+        g.fillRoundedRectangle(bar, 2.5f);
+        if (now) { g.setColour(juce::Colours::white.withAlpha(0.7f)); g.drawRoundedRectangle(slot, 2.5f, 1.2f); }
     }
+    g.setColour(Palette::text.withAlpha(0.14f)); // root line
+    g.fillRect(area.getX(), area.getCentreY(), area.getWidth(), 1.0f);
 }
 
-void NewProjectAudioProcessorEditor::resized()
+void SeqContentView::resized()
 {
-    // Sicherheitscheck: Nur speichern, wenn die Größe valide ist (> 100px)
-    if (constructorFinished) {
-        if (getWidth() > 100 && getHeight() > 100) {
-            audioProcessor.lastUIWidth = getWidth();
-            audioProcessor.lastUIHeight = getHeight();
-        }
+    brand.setBounds(14, 9, 262, 46);
+    guideBtn.setBounds(getWidth() - 72, 18, 60, 28);
+
+    presetCard = { 8, 72, 214, getHeight() - 80 };
+    {
+        auto r = presetCard.reduced(8); r.removeFromTop(24);
+        auto btns = r.removeFromBottom(28); r.removeFromBottom(8);
+        savePresetButton.setBounds(btns.removeFromLeft((btns.getWidth() - 6) / 2)); btns.removeFromLeft(6); refreshButton.setBounds(btns);
+        presetListBox.setBounds(r);
     }
 
-    float scale = (float)getWidth() / (float)BASE_WIDTH;
-    updateFontSize();
+    const int mainX = presetCard.getRight() + 8, mainW = getWidth() - mainX - 8;
+    int hx = mainX + 60;
+    for (auto* b : { &layerBtnA, &layerBtnB, &layerBtnC }) { b->setBounds(hx, 18, 92, 28); hx += 96; }
+    hx += 8;
+    muteBtn.setBounds(hx, 18, 30, 28); soloBtn.setBounds(hx + 32, 18, 30, 28); layerActiveToggle.setBounds(hx + 70, 18, 74, 28);
 
-    // SIDEBAR
-    int sidebarW = (int)(220 * scale);
-    auto sidebar = getLocalBounds().removeFromLeft(sidebarW).reduced((int)(10 * scale));
+    layerCard = { mainX, 72, 474, 280 };
+    const int rightX = layerCard.getRight() + 8, rightW = mainX + mainW - rightX;
+    grooveCard = { rightX, 72, rightW, 158 };
+    genCard = { rightX, grooveCard.getBottom() + 8, rightW, layerCard.getBottom() - grooveCard.getBottom() - 8 };
+    seqCard = { mainX, layerCard.getBottom() + 8, mainW, getHeight() - 8 - layerCard.getBottom() - 8 };
+    seqRect = seqCard.reduced(12).withTrimmedTop(22);
 
-    logoButton.setBounds(sidebar.removeFromTop((int)(70 * scale)));
-    copyrightBtn.setBounds(sidebar.removeFromTop((int)(25 * scale)));
-    sidebar.removeFromTop((int)(4 * scale));
-    guideBtn.setBounds(sidebar.removeFromTop((int)(26 * scale)));
-    sidebar.removeFromTop((int)(10 * scale));
-
-    presetGroup.setBounds(sidebar);
-    auto listArea = sidebar.reduced(10, 25);
-    int btnH = (int)(30 * scale);
-
-    savePresetButton.setBounds(listArea.removeFromBottom(btnH).removeFromLeft(listArea.getWidth() / 2).reduced(2));
-    refreshButton.setBounds(listArea.removeFromBottom(btnH).reduced(2));
-    refreshButton.setBounds(savePresetButton.getRight() + 4, savePresetButton.getY(), savePresetButton.getWidth(), savePresetButton.getHeight());
-
-    listArea.removeFromBottom(5);
-    presetListBox.setBounds(listArea);
-
-    // MAIN AREA
-    int mainX = sidebarW + (int)(10 * scale);
-    auto mainArea = getLocalBounds().withTrimmedLeft(mainX);
-    int headerHeight = (int)(260 * scale);
-    auto topBar = mainArea.removeFromTop(headerHeight).reduced((int)(5 * scale));
-
-    // Tabs
-    auto tabRow = topBar.removeFromTop((int)(30 * scale));
-    int tabW = (int)(80 * scale);
-    layerBtnA.setBounds(tabRow.removeFromLeft(tabW).reduced(2));
-    layerBtnB.setBounds(tabRow.removeFromLeft(tabW).reduced(2));
-    layerBtnC.setBounds(tabRow.removeFromLeft(tabW).reduced(2));
-
-    // Mute / Solo
-    int smallBtn = (int)(25 * scale);
-    muteBtn.setBounds(tabRow.removeFromLeft(smallBtn).reduced(2));
-    soloBtn.setBounds(tabRow.removeFromLeft(smallBtn).reduced(2));
-
-    layerActiveToggle.setBounds(tabRow.removeFromLeft((int)(80 * scale)).reduced(5, 0));
-
-    topBar.removeFromTop(5);
-
-    auto leftCol = topBar.removeFromLeft((int)(mainArea.getWidth() * 0.4f));
-    auto rightCol = topBar;
-
-    int rowH = leftCol.getHeight() / 7;
-
-    auto layoutRow = [&](juce::Rectangle<int>& area, juce::Label& lbl, juce::Component& ctrl, juce::Button& lck) {
-        int lW = (int)(50 * scale); int kW = (int)(25 * scale);
-        lbl.setBounds(area.removeFromLeft(lW));
-        lck.setBounds(area.removeFromRight(kW).withSizeKeepingCentre((int)(20 * scale), (int)(20 * scale)));
-        ctrl.setBounds(area.reduced(2, 2));
+    auto rows = layerCard.reduced(12); rows.removeFromTop(20);
+    const int rowH = rows.getHeight() / 7;
+    auto row = [&](juce::Label& lbl, juce::Component& ctrl, juce::Button& lck) {
+        auto r = rows.removeFromTop(rowH);
+        lbl.setBounds(r.removeFromLeft(58));
+        lck.setBounds(r.removeFromRight(28).withSizeKeepingCentre(20, 20));
+        ctrl.setBounds(r.reduced(2, 3));
         };
-    auto layoutSliderRow = [&](juce::Rectangle<int>& area, juce::Label& lbl, juce::Slider& sld, juce::Button& lck) {
-        int lW = (int)(50 * scale); int kW = (int)(25 * scale);
-        lbl.setBounds(area.removeFromLeft(lW));
-        lck.setBounds(area.removeFromRight(kW).withSizeKeepingCentre((int)(20 * scale), (int)(20 * scale)));
-        int tbW = (int)(60 * scale); int tbH = (int)(20 * scale);
-        sld.setTextBoxStyle(juce::Slider::TextBoxLeft, false, tbW, tbH);
-        sld.setBounds(area.reduced(2, 2));
+    row(rateLabel, rateCombo, rateLock); row(rootLabel, rootCombo, rootLock); row(transLabel, transSlider, transLock);
+    row(scaleLabel, scaleCombo, scaleLock); row(stepsLabel, stepsSlider, stepsLock); row(dirLabel, dirCombo, dirLock); row(octLabel, octSlider, octLock);
+
+    auto knobs = grooveCard.reduced(12); knobs.removeFromTop(16);
+    auto knob = [](juce::Rectangle<int> r, juce::Label& lbl, juce::Slider& sld, juce::Button& lck) {
+        lbl.setBounds(r.removeFromTop(16));
+        lck.setBounds(r.getCentreX() + 58, r.getCentreY() - 18, 20, 20);
+        sld.setBounds(r.withSizeKeepingCentre(110, r.getHeight()));
         };
+    knob(knobs.removeFromLeft(knobs.getWidth() / 2), gateLabel, gateSlider, gateLock); knob(knobs, swingLabel, swingSlider, swingLock);
 
-    auto r1 = leftCol.removeFromTop(rowH); layoutRow(r1, rateLabel, rateCombo, rateLock);
-    auto r2 = leftCol.removeFromTop(rowH); layoutRow(r2, rootLabel, rootCombo, rootLock);
-    auto r3 = leftCol.removeFromTop(rowH); layoutSliderRow(r3, transLabel, transSlider, transLock);
-    auto r4 = leftCol.removeFromTop(rowH); layoutRow(r4, scaleLabel, scaleCombo, scaleLock);
-    auto r5 = leftCol.removeFromTop(rowH); layoutSliderRow(r5, stepsLabel, stepsSlider, stepsLock);
-    auto r6 = leftCol.removeFromTop(rowH); layoutRow(r6, dirLabel, dirCombo, dirLock);
-    auto r7 = leftCol.removeFromTop(rowH); layoutSliderRow(r7, octLabel, octSlider, octLock);
+    auto gen = genCard.reduced(12); gen.removeFromTop(20);
+    auto top = gen.removeFromTop(26); gen.removeFromTop(6);
+    chaosToggle.setBounds(top.removeFromLeft(130)); top.removeFromLeft(8); midiDragBtn.setBounds(top);
+    auto btns = gen.removeFromTop(28);
+    genAllBtn.setBounds(btns.removeFromLeft((btns.getWidth() - 8) / 2)); btns.removeFromLeft(8); genCurrBtn.setBounds(btns);
 
-    // Right Col
-    auto upperRight = rightCol.removeFromTop((int)(rowH * 3.5));
-    int knobW = upperRight.getWidth() / 2;
-    auto gateZone = upperRight.removeFromLeft(knobW);
-    int knobSize = (int)(90 * scale);
-
-    auto gateCont = gateZone.withSizeKeepingCentre(knobSize, (int)(80 * scale));
-    gateLabel.setBounds(gateCont.removeFromTop((int)(20 * scale)));
-    gateLock.setBounds(gateCont.removeFromRight((int)(25 * scale)).withSizeKeepingCentre((int)(20 * scale), (int)(20 * scale)));
-    gateSlider.setBounds(gateCont);
-
-    auto swingCont = upperRight.withSizeKeepingCentre(knobSize, (int)(80 * scale));
-    swingLabel.setBounds(swingCont.removeFromTop((int)(20 * scale)));
-    swingLock.setBounds(swingCont.removeFromRight((int)(25 * scale)).withSizeKeepingCentre((int)(20 * scale), (int)(20 * scale)));
-    swingSlider.setBounds(swingCont);
-
-    auto chaosRow = rightCol.removeFromTop(rowH);
-    chaosToggle.setBounds(chaosRow.withSizeKeepingCentre((int)(140 * scale), (int)(20 * scale)));
-
-    // Gen & Drag Row
-    auto genRow = rightCol;
-    auto genCont = genRow.withSizeKeepingCentre((int)(300 * scale), (int)(30 * scale));
-
-    genAllBtn.setBounds(genCont.removeFromLeft(80).reduced(2));
-    genCurrBtn.setBounds(genCont.removeFromLeft(80).reduced(2));
-    midiDragBtn.setBounds(genCont.reduced(2));
-
-    aboutOverlay.setBounds(getLocalBounds());
     if (tutorialOverlay != nullptr) tutorialOverlay->setBounds(getLocalBounds());
 }
 
-void NewProjectAudioProcessorEditor::openTutorial()
+void SeqContentView::openTutorial()
 {
-    aboutOverlay.setVisible(false);
     std::vector<SonicCrypt::TutorialStep> steps = {
         {
             "1. QUICK START",
@@ -379,13 +266,13 @@ void NewProjectAudioProcessorEditor::openTutorial()
             "[LAYER A + LAYER B + LAYER C]  -->  [LIVE MIDI OUT TO ANY SYNTH]  OR  [DRAG & DROP MIDI CLIP TO DAW]",
             {
                 { "STEP 1 - ROUTE MIDI TO A SYNTH",
-                  "Place SC Seq on a MIDI track and route its MIDI output to Hellgate, Noctilith, KickForge, or any synth - or use the MIDI Drag button to export clips." },
+                  "Place SC Seq on a MIDI track and route its MIDI output to Hellgate, Noctilith, KickForge, or any synth - or use the DRAG MIDI field to export clips." },
                 { "STEP 2 - GENERATE INSTANT PATTERNS",
                   "Click GEN ALL to generate fresh synchronized patterns across all 3 layers, or GEN A / B / C to randomize only the currently selected layer." },
                 { "STEP 3 - SWITCH BETWEEN LAYERS A / B / C",
                   "Click LAYER A, LAYER B, or LAYER C in the top control area to edit each independent poly-rhythmic lane with its own steps, rate, and scale." },
                 { "STEP 4 - DRAG MIDI INTO YOUR DAW",
-                  "Grab the MIDI Drag icon in the top bar and drop the generated multi-layer MIDI sequence directly onto any DAW timeline track!" }
+                  "Grab the DRAG MIDI field in the GENERATE & EXPORT panel and drop the generated multi-layer MIDI sequence directly onto any DAW timeline track!" }
             }
         },
         {
@@ -439,30 +326,21 @@ void NewProjectAudioProcessorEditor::openTutorial()
     };
 
     tutorialOverlay = std::make_unique<SonicCrypt::TutorialOverlay> (
-        "SC SEQ", juce::Colour (0xff3ad8ff), std::move (steps), [this] { closeTutorial(); });
+        "SC SEQ", SonicCrypt::Palette::crimsonGlow, std::move (steps), [this] { closeTutorial(); });
     addAndMakeVisible (*tutorialOverlay);
     tutorialOverlay->setBounds (getLocalBounds());
     tutorialOverlay->toFront (true);
     tutorialOverlay->grabKeyboardFocus();
 }
 
-void NewProjectAudioProcessorEditor::closeTutorial()
+void SeqContentView::closeTutorial()
 {
     tutorialOverlay.reset();
 }
 
-void NewProjectAudioProcessorEditor::updateFontSize()
-{
-    float scale = (float)getWidth() / (float)BASE_WIDTH;
-    float fontSize = juce::jlimit(12.0f, 18.0f, 14.0f * scale);
-    juce::FontOptions fo(fontSize, juce::Font::bold);
-    rateLabel.setFont(fo); scaleLabel.setFont(fo); stepsLabel.setFont(fo); rootLabel.setFont(fo); transLabel.setFont(fo);
-    dirLabel.setFont(fo); octLabel.setFont(fo); gateLabel.setFont(fo); swingLabel.setFont(fo);
-}
+void SeqContentView::selectLayer(int index) { currentLayerIndex = index; layerBtnA.setToggleState(index == 0, juce::dontSendNotification); layerBtnB.setToggleState(index == 1, juce::dontSendNotification); layerBtnC.setToggleState(index == 2, juce::dontSendNotification); updateUIFromData(); repaint(); }
 
-void NewProjectAudioProcessorEditor::selectLayer(int index) { currentLayerIndex = index; layerBtnA.setToggleState(index == 0, juce::dontSendNotification); layerBtnB.setToggleState(index == 1, juce::dontSendNotification); layerBtnC.setToggleState(index == 2, juce::dontSendNotification); updateUIFromData(); repaint(); }
-
-void NewProjectAudioProcessorEditor::updateUIFromData() {
+void SeqContentView::updateUIFromData() {
     auto& s = audioProcessor.getSequencerData().layers[currentLayerIndex].settings;
     layerActiveToggle.setToggleState(s.isActive, juce::dontSendNotification);
     muteBtn.setToggleState(s.isMuted, juce::dontSendNotification);
@@ -489,7 +367,7 @@ void NewProjectAudioProcessorEditor::updateUIFromData() {
     swingLock.setToggleState(s.swingLocked, juce::dontSendNotification);
 }
 
-void NewProjectAudioProcessorEditor::randomizePattern(bool allLayers) {
+void SeqContentView::randomizePattern(bool allLayers) {
     juce::Random r;
     bool isChaos = chaosToggle.getToggleState();
     int startIdx = allLayers ? 0 : currentLayerIndex;
@@ -565,7 +443,7 @@ void NewProjectAudioProcessorEditor::randomizePattern(bool allLayers) {
     repaint();
 }
 
-void NewProjectAudioProcessorEditor::openSavePresetDialog() {
+void SeqContentView::openSavePresetDialog() {
     fileChooser = std::make_shared<juce::FileChooser>("Save Multi-Layer Preset", audioProcessor.getPresetFolder(), "*.xml");
     fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
         auto file = fc.getResult();
@@ -577,52 +455,28 @@ void NewProjectAudioProcessorEditor::openSavePresetDialog() {
         });
 }
 
-void NewProjectAudioProcessorEditor::mouseDown(const juce::MouseEvent& e) {
+void SeqContentView::mouseDown(const juce::MouseEvent& e) {
     stepDragActive = false;
-    float scale = (float)getWidth() / (float)BASE_WIDTH;
-    int sidebarW = (int)(220 * scale);
-    int mainX = sidebarW + (int)(10 * scale);
-    int headerHeight = (int)(260 * scale);
-
-    if (e.x < mainX || e.y < headerHeight) return;
-
-    auto seqBounds = getLocalBounds().withTrimmedLeft(mainX);
-    seqBounds.removeFromTop(headerHeight); seqBounds.reduce(10, 10);
-
+    if (!seqRect.contains(e.getPosition())) return;
     auto& layer = audioProcessor.getSequencerData().layers[currentLayerIndex];
-    int numSteps = layer.settings.numSteps;
-    float stepWidth = (float)seqBounds.getWidth() / (float)numSteps;
-
-    int idx = (int)((e.x - seqBounds.getX()) / stepWidth);
-    if (idx >= 0 && idx < numSteps) { layer.steps[idx].active = !layer.steps[idx].active; audioProcessor.notifyStateChanged(); repaint(); }
+    const int numSteps = juce::jmax(1, layer.settings.numSteps);
+    const int idx = juce::jlimit(0, numSteps - 1, (int)((float)(e.x - seqRect.getX()) / ((float)seqRect.getWidth() / (float)numSteps)));
+    layer.steps[idx].active = !layer.steps[idx].active; audioProcessor.notifyStateChanged(); repaint();
 }
-void NewProjectAudioProcessorEditor::mouseDrag(const juce::MouseEvent& e) {
+void SeqContentView::mouseDrag(const juce::MouseEvent& e) {
+    if (!seqRect.contains(e.getMouseDownPosition())) return;
     // A small movement while clicking is not a drag, otherwise the click would undo itself
     if (!stepDragActive && e.getDistanceFromDragStart() < 4) return;
     stepDragActive = true;
-
-    float scale = (float)getWidth() / (float)BASE_WIDTH;
-    int sidebarW = (int)(220 * scale);
-    int mainX = sidebarW + (int)(10 * scale);
-    int headerHeight = (int)(260 * scale);
-
-    if (e.x < mainX || e.y < headerHeight) return;
-
-    auto seqBounds = getLocalBounds().withTrimmedLeft(mainX);
-    seqBounds.removeFromTop(headerHeight); seqBounds.reduce(10, 10);
-
     auto& layer = audioProcessor.getSequencerData().layers[currentLayerIndex];
-    int numSteps = layer.settings.numSteps;
-    float stepWidth = (float)seqBounds.getWidth() / (float)numSteps;
-
-    int idx = (int)((e.x - seqBounds.getX()) / stepWidth);
+    const int numSteps = juce::jmax(1, layer.settings.numSteps);
+    const int idx = (int)std::floor((float)(e.x - seqRect.getX()) / ((float)seqRect.getWidth() / (float)numSteps));
     if (idx >= 0 && idx < numSteps) {
-        float h = (float)seqBounds.getHeight();
-        float nY = 1.0f - ((float)(e.y - seqBounds.getY()) / h);
-        layer.steps[idx].noteOffset = juce::jlimit(-24, 24, (int)juce::jmap(nY, 0.0f, 1.0f, -24.0f, 24.0f));
-        if (!layer.steps[idx].active) layer.steps[idx].active = true;
+        const float nY = 1.0f - (float)(e.y - seqRect.getY()) / (float)seqRect.getHeight();
+        layer.steps[idx].noteOffset = juce::jlimit(-24, 24, juce::roundToInt(juce::jmap(nY, 0.0f, 1.0f, -24.0f, 24.0f)));
+        layer.steps[idx].active = true;
         audioProcessor.notifyStateChanged();
         repaint();
     }
 }
-void NewProjectAudioProcessorEditor::timerCallback() { if (audioProcessor.consumeStateLoadedFlag()) updateUIFromData(); bool c = chaosToggle.getToggleState(); juce::String s = c ? " (CHAOS)" : ""; genAllBtn.setButtonText("GEN ALL" + s); juce::String ln = (currentLayerIndex == 0 ? "A" : (currentLayerIndex == 1 ? "B" : "C")); genCurrBtn.setButtonText("GEN " + ln + s); repaint(); }
+void SeqContentView::timerCallback() { if (audioProcessor.consumeStateLoadedFlag()) updateUIFromData(); bool c = chaosToggle.getToggleState(); juce::String s = c ? " (CHAOS)" : ""; genAllBtn.setButtonText("GEN ALL" + s); juce::String ln = (currentLayerIndex == 0 ? "A" : (currentLayerIndex == 1 ? "B" : "C")); genCurrBtn.setButtonText("GEN " + ln + s); repaint(); }

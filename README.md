@@ -5,6 +5,8 @@
 
 Open-source VST3, AU & Standalone audio plugin suite for Dark Electro, Aggrotech, Hellectro, Industrial, Dark Ambient, and Rhythmic Glitch production — built with C++20 and **JUCE 9**.
 
+All ten plugins share one look, and every window is freely scalable: drag the bottom-right corner. The size is stored with your project. Click the logo for version and license.
+
 ## Included Plugins
 
 | Plugin | Type | Description |

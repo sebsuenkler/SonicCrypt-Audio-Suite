@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Seq
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025-2026 Sebastian Sünkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -91,8 +91,8 @@ public:
     bool consumeStateLoadedFlag() { return stateLoaded.exchange(false); }
 
     // --- UI SIZE PERSISTENCE ---
-    int lastUIWidth = 1150;
-    int lastUIHeight = 650;
+    int lastUIWidth = 1180;
+    int lastUIHeight = 720;
 
 private:
     SequencerData mySequencer;

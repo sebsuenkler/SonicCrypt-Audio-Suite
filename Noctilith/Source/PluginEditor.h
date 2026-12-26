@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 #include <array>
 #include <functional>
 #include <memory>
@@ -32,6 +33,8 @@ public:
         setColour (juce::ComboBox::outlineColourId,               juce::Colour (0xff3a2f3a));
         setColour (juce::ComboBox::arrowColourId,                 kBloodGlow);
         setColour (juce::PopupMenu::backgroundColourId,           juce::Colour (0xff131018));
+        setColour (juce::Slider::textBoxOutlineColourId,         SonicCrypt::Palette::border);
+        setColour (juce::TextButton::buttonColourId,              juce::Colour (0xff1c1318));
         setColour (juce::PopupMenu::textColourId,                 kBoneWhite);
         setColour (juce::PopupMenu::highlightedBackgroundColourId, kBloodCrimson);
         setColour (juce::TextEditor::backgroundColourId,          juce::Colour (0xff0e0c12));
@@ -467,6 +470,8 @@ private:
     int activeTab = 0;
 
     // Layout rects
+    SonicCrypt::BrandHeader brand { "NOCTILITH", "DARK AMBIENT SYNTHESIZER",
+                                    "Dark ambient synthesizer with four morphing sources, ritual sequencer and endless spaces.", SonicCrypt::Palette::crimsonGlow };
     juce::Rectangle<int> headerRect, meterRect, cockpitRect, scopeRect, tabAreaRect, keyboardRect;
     juce::Rectangle<int> macroCardRect, orbCardRect, lazyCardRect;
     std::array<juce::Rectangle<int>, 5> subCardRects;

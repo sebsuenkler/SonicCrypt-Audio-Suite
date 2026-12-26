@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Seq
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025-2026 Sebastian Sünkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -217,8 +217,8 @@ void NewProjectAudioProcessor::setStateInformation(const void* data, int sizeInB
         lastUIHeight = xml->getIntAttribute("uiHeight", lastUIHeight);
 
         // Sicherheitscheck: Verhindere zu kleine Fenster (z.B. Fehler beim Laden)
-        if (lastUIWidth < 100) lastUIWidth = 1150;
-        if (lastUIHeight < 100) lastUIHeight = 650;
+        if (lastUIWidth < 100) lastUIWidth = 1180;
+        if (lastUIHeight < 100) lastUIHeight = 720;
 
         mySequencer.fromXml(*xml);
         stateLoaded = true;

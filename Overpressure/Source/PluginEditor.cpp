@@ -302,9 +302,9 @@ void OvpPresetOverlay::resized()
 }
 
 //==============================================================================
-// OverpressureAudioProcessorEditor
+// OverpressureContentView
 //==============================================================================
-OverpressureAudioProcessorEditor::KnobItem OverpressureAudioProcessorEditor::makeKnob (
+OverpressureContentView::KnobItem OverpressureContentView::makeKnob (
     const juce::String& pid, const juce::String& title, juce::Colour accent, const juce::String& suffix)
 {
     KnobItem k;
@@ -325,12 +325,11 @@ OverpressureAudioProcessorEditor::KnobItem OverpressureAudioProcessorEditor::mak
     return k;
 }
 
-OverpressureAudioProcessorEditor::OverpressureAudioProcessorEditor (OverpressureAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), spectrumDisplay (p)
+OverpressureContentView::OverpressureContentView (OverpressureAudioProcessor& p)
+    : processor (p), spectrumDisplay (p)
 {
     setLookAndFeel (&lnf);
-    setResizable (true, true);
-    setResizeLimits (1170, 620, 1800, 1100); // narrower, the gain knobs would cover the header buttons
+    addAndMakeVisible (brand);
 
     // Header buttons
     prevPresetBtn.onClick = [this]() { processor.stepPreset (-1); presetBtn.setButtonText (processor.getCurrentPresetName()); };
@@ -498,16 +497,17 @@ OverpressureAudioProcessorEditor::OverpressureAudioProcessorEditor (Overpressure
 
     updateRackVisibility();
     setSize (1180, 720);
+    sendLookAndFeelChange(); // value boxes pick up the suite colours
     startTimerHz (30);
 }
 
-OverpressureAudioProcessorEditor::~OverpressureAudioProcessorEditor()
+OverpressureContentView::~OverpressureContentView()
 {
     stopTimer();
     setLookAndFeel (nullptr);
 }
 
-void OverpressureAudioProcessorEditor::openTutorial()
+void OverpressureContentView::openTutorial()
 {
     presetOverlay.reset();
     std::vector<SonicCrypt::TutorialStep> steps = {
@@ -585,12 +585,12 @@ void OverpressureAudioProcessorEditor::openTutorial()
     tutorialOverlay->grabKeyboardFocus();
 }
 
-void OverpressureAudioProcessorEditor::closeTutorial()
+void OverpressureContentView::closeTutorial()
 {
     tutorialOverlay.reset();
 }
 
-void OverpressureAudioProcessorEditor::updateRackVisibility()
+void OverpressureContentView::updateRackVisibility()
 {
     auto setVis = [] (KnobItem& k, bool v) { k.slider->setVisible (v); k.label->setVisible (v); };
 
@@ -620,7 +620,7 @@ void OverpressureAudioProcessorEditor::updateRackVisibility()
             t == activeRackTab ? OverpressureLookAndFeel::kCrimsonCore : juce::Colour (0xff181014));
 }
 
-void OverpressureAudioProcessorEditor::timerCallback()
+void OverpressureContentView::timerCallback()
 {
     spectrumDisplay.updateSpectrum();
     presetBtn.setButtonText (processor.getCurrentPresetName());
@@ -631,7 +631,7 @@ void OverpressureAudioProcessorEditor::timerCallback()
     repaint (0, getHeight() - 170, getWidth(), 170);
 }
 
-void OverpressureAudioProcessorEditor::paint (juce::Graphics& g)
+void OverpressureContentView::paint (juce::Graphics& g)
 {
     g.fillAll (OverpressureLookAndFeel::kObsidianBg);
 
@@ -641,13 +641,6 @@ void OverpressureAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillRoundedRectangle (hdr, 6.0f);
     g.setColour (OverpressureLookAndFeel::kSteelBorder);
     g.drawRoundedRectangle (hdr, 6.0f, 1.2f);
-
-    // Official SonicCrypt Vector Logo!
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (14.0f, 11.0f, 174.0f, 22.0f), OverpressureLookAndFeel::kCrimsonGlow);
-
-    g.setFont (juce::Font (juce::FontOptions (18.5f, juce::Font::bold)));
-    g.setColour (OverpressureLookAndFeel::kCyberWhite);
-    g.drawText ("OVERPRESSURE", 14, 36, 178, 22, juce::Justification::centredLeft);
 
     // Auto-Gain live dB indicator right below AUTO GAIN button
     const float agDb = processor.getAutoGainDb();
@@ -717,7 +710,7 @@ void OverpressureAudioProcessorEditor::paint (juce::Graphics& g)
     g.drawText ("LIM GR: -" + juce::String (lGr, 1) + " dB", getWidth() - 130, getHeight() - 32, 114, 18, juce::Justification::centredRight);
 }
 
-void OverpressureAudioProcessorEditor::resized()
+void OverpressureContentView::resized()
 {
     if (! inKnob.label || ! limCeil.label)
         return;
@@ -726,6 +719,7 @@ void OverpressureAudioProcessorEditor::resized()
     const int H = getHeight();
 
     // Header layout
+    brand.setBounds (16, 11, 176, 48);
     int hx = 196;
     prevPresetBtn.setBounds (hx, 16, 26, 28); hx += 30;
     presetBtn.setBounds     (hx, 16, 188, 28); hx += 192;

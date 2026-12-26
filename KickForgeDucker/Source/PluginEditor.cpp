@@ -20,6 +20,8 @@ DuckerLookAndFeel::DuckerLookAndFeel()
 {
     setColour (juce::ResizableWindow::backgroundColourId, kBgObsidian);
     setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff160f13));
+    setColour (juce::Slider::textBoxOutlineColourId,         SonicCrypt::Palette::border);
+    setColour (juce::TextButton::buttonColourId,              juce::Colour (0xff1c1318));
     setColour (juce::PopupMenu::highlightedBackgroundColourId, kCrimson);
     setColour (juce::PopupMenu::textColourId, kTextBright);
     setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff181115));
@@ -513,11 +515,12 @@ void DuckerPresetOverlay::paint (juce::Graphics& g)
 // =============================================================================
 // Main KickForgeDucker Editor
 // =============================================================================
-KickForgeDuckerAudioProcessorEditor::KickForgeDuckerAudioProcessorEditor (KickForgeDuckerAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), spectrumDisplay (p)
+KickForgeDuckerContentView::KickForgeDuckerContentView (KickForgeDuckerAudioProcessor& p)
+    : processor (p), spectrumDisplay (p)
 {
     setLookAndFeel (&lnf);
     setSize (1140, 620);
+    addAndMakeVisible (brand);
 
     prevPresetBtn.onClick = [this]
     {
@@ -589,13 +592,13 @@ KickForgeDuckerAudioProcessorEditor::KickForgeDuckerAudioProcessorEditor (KickFo
     resized();
 }
 
-KickForgeDuckerAudioProcessorEditor::~KickForgeDuckerAudioProcessorEditor()
+KickForgeDuckerContentView::~KickForgeDuckerContentView()
 {
     stopTimer();
     setLookAndFeel (nullptr);
 }
 
-void KickForgeDuckerAudioProcessorEditor::openPresetBrowser()
+void KickForgeDuckerContentView::openPresetBrowser()
 {
     presetOverlay = std::make_unique<DuckerPresetOverlay> (processor, [this] { closePresetBrowser(); });
     addAndMakeVisible (*presetOverlay);
@@ -603,13 +606,13 @@ void KickForgeDuckerAudioProcessorEditor::openPresetBrowser()
     presetOverlay->toFront (true);
 }
 
-void KickForgeDuckerAudioProcessorEditor::closePresetBrowser()
+void KickForgeDuckerContentView::closePresetBrowser()
 {
     presetOverlay.reset();
     presetBtn.setButtonText (processor.getCurrentPresetName());
 }
 
-void KickForgeDuckerAudioProcessorEditor::openTutorial()
+void KickForgeDuckerContentView::openTutorial()
 {
     closePresetBrowser();
     std::vector<SonicCrypt::TutorialStep> steps = {
@@ -688,12 +691,12 @@ void KickForgeDuckerAudioProcessorEditor::openTutorial()
     tutorialOverlay->grabKeyboardFocus();
 }
 
-void KickForgeDuckerAudioProcessorEditor::closeTutorial()
+void KickForgeDuckerContentView::closeTutorial()
 {
     tutorialOverlay.reset();
 }
 
-void KickForgeDuckerAudioProcessorEditor::timerCallback()
+void KickForgeDuckerContentView::timerCallback()
 {
     spectrumDisplay.updateData();
     const auto snap = processor.getUiSnapshot();
@@ -708,13 +711,13 @@ void KickForgeDuckerAudioProcessorEditor::timerCallback()
     repaint (meterBox);
 }
 
-void KickForgeDuckerAudioProcessorEditor::resized()
+void KickForgeDuckerContentView::resized()
 {
     auto area = getLocalBounds().reduced (10);
 
     // Header
     auto header = area.removeFromTop (48);
-    header.removeFromLeft (354); // Logo + Title + Subtitle (zero overlap!)
+    brand.setBounds (header.removeFromLeft (354).withTrimmedRight (6).withTrimmedTop (1).withHeight (44));
     prevPresetBtn.setBounds (header.removeFromLeft (24).reduced (1, 10));
     presetBtn.setBounds     (header.removeFromLeft (168).reduced (2, 10));
     nextPresetBtn.setBounds (header.removeFromLeft (24).reduced (1, 10));
@@ -773,7 +776,7 @@ void KickForgeDuckerAudioProcessorEditor::resized()
         tutorialOverlay->setBounds (getLocalBounds());
 }
 
-void KickForgeDuckerAudioProcessorEditor::paint (juce::Graphics& g)
+void KickForgeDuckerContentView::paint (juce::Graphics& g)
 {
     g.fillAll (kBgObsidian);
 
@@ -783,14 +786,6 @@ void KickForgeDuckerAudioProcessorEditor::paint (juce::Graphics& g)
     g.fillRect (0, 0, getWidth(), 58);
     g.setColour (kCrimson.withAlpha (0.55f));
     g.drawHorizontalLine (58, 0.0f, static_cast<float> (getWidth()));
-
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (12.0f, 8.0f, 166.0f, 22.0f), kCrimsonGlow);
-    g.setFont (juce::FontOptions (14.5f, juce::Font::bold));
-    g.setColour (kTextBright);
-    g.drawText ("KICKFORGE DUCKER", 182, 8, 174, 22, juce::Justification::centredLeft);
-    g.setFont (juce::FontOptions (9.4f, juce::Font::plain));
-    g.setColour (kTextDim);
-    g.drawText ("SURGICAL FREQUENCY-TRACKING BASS DUCKER  |  ZERO LATENCY", 14, 33, 344, 14, juce::Justification::centredLeft);
 
     auto drawCard = [&] (const juce::Rectangle<int>& box, const juce::String& title, juce::Colour accent)
     {

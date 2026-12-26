@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 #include <JuceHeader.h>
 #include <array>
 #include <memory>
@@ -40,6 +41,8 @@ public:
         setColour (juce::ComboBox::outlineColourId,           kSteelBorder);
         setColour (juce::ComboBox::arrowColourId,             kCrimsonGlow);
         setColour (juce::PopupMenu::backgroundColourId,       juce::Colour (0xff120c0f));
+        setColour (juce::Slider::textBoxOutlineColourId,         SonicCrypt::Palette::border);
+        setColour (juce::TextButton::buttonColourId,              juce::Colour (0xff1c1318));
         setColour (juce::PopupMenu::textColourId,             kCyberWhite);
         setColour (juce::PopupMenu::highlightedBackgroundColourId, kCrimsonCore);
         setColour (juce::TextEditor::backgroundColourId,      juce::Colour (0xff0b080a));
@@ -181,11 +184,11 @@ private:
 //==============================================================================
 // Main Editor (1180 x 720, Resizable HiDPI, SonicCrypt Suite Identity)
 //==============================================================================
-class OverpressureAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
+class OverpressureContentView : public juce::Component, private juce::Timer
 {
 public:
-    explicit OverpressureAudioProcessorEditor (OverpressureAudioProcessor& p);
-    ~OverpressureAudioProcessorEditor() override;
+    explicit OverpressureContentView (OverpressureAudioProcessor& p);
+    ~OverpressureContentView() override;
 
     void paint (juce::Graphics& g) override;
     void resized() override;
@@ -266,8 +269,19 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> clipOnAtt, clipHardAtt, limOnAtt;
     KnobItem clipDrv, limCeil;
 
+    SonicCrypt::BrandHeader brand { "OVERPRESSURE", "",
+                                    "Four-band parallel distortion with 20 algorithms per band, auto gain and a five-module finishing rack." };
     std::unique_ptr<OvpPresetOverlay> presetOverlay;
     std::unique_ptr<juce::Component>  tutorialOverlay;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OverpressureAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OverpressureContentView)
+};
+
+// Freely scalable plugin window around the content view.
+class OverpressureAudioProcessorEditor : public SonicCrypt::ScaledEditor<OverpressureContentView, 1180, 720>
+{
+public:
+    explicit OverpressureAudioProcessorEditor (OverpressureAudioProcessor& p)
+        : ScaledEditor (p, static_cast<int> (p.apvts.state.getProperty ("uiWidth", 0)),
+                        [&p] (int w, int) { p.apvts.state.setProperty ("uiWidth", w, nullptr); }) {}
 };

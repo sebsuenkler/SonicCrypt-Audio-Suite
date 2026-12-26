@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 #include <JuceHeader.h>
 #include <array>
 #include <functional>
@@ -35,6 +36,8 @@ public:
         setColour (juce::ComboBox::outlineColourId,           kSteelBorder);
         setColour (juce::ComboBox::arrowColourId,             kCrimsonGlow);
         setColour (juce::PopupMenu::backgroundColourId,       juce::Colour (0xff120c0f));
+        setColour (juce::Slider::textBoxOutlineColourId,         SonicCrypt::Palette::border);
+        setColour (juce::TextButton::buttonColourId,              juce::Colour (0xff1c1318));
         setColour (juce::PopupMenu::textColourId,             kCyberWhite);
         setColour (juce::PopupMenu::highlightedBackgroundColourId, kCrimsonCore);
         setColour (juce::PopupMenu::highlightedTextColourId,  kCyberWhite);
@@ -429,6 +432,8 @@ private:
     float dancePhase = 0.0f;
     float danceEnergy = 0.0f;
 
+    SonicCrypt::BrandHeader brand { "HELLGATE", "",
+                                    "Hybrid virtual analogue and wavetable synthesizer with drum machine, trance gate and glitch sequencer.", SonicCrypt::Palette::crimsonGlow };
     juce::Rectangle<int> headerRect, rndStripRect, scopeRect, dancerRect, ledBarRect, meterRect, tabAreaRect, keyboardRect;
     std::array<juce::Rectangle<int>, 8> subCardRects;
 
@@ -533,7 +538,7 @@ class HellgateAudioProcessorEditor : public juce::AudioProcessorEditor, private 
 {
 public:
     explicit HellgateAudioProcessorEditor (HellgateAudioProcessor&);
-    ~HellgateAudioProcessorEditor() override = default;
+    ~HellgateAudioProcessorEditor() override;
     void paint (juce::Graphics&) override {}
     void resized() override;
     void applyZoomScale (float scale);

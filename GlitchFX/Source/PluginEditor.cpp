@@ -77,9 +77,9 @@ StepMatrixComponent::LayoutMetrics StepMatrixComponent::computeMetrics() const n
 void StepMatrixComponent::paint (juce::Graphics& g)
 {
     const auto fullBounds = getLocalBounds().toFloat();
-    g.setColour (juce::Colour (0xff0e121a));
+    g.setColour (juce::Colour (0xff120b0e));
     g.fillRoundedRectangle (fullBounds, 8.0f);
-    g.setColour (juce::Colour (0xff232c40));
+    g.setColour (juce::Colour (0xff37222a));
     g.drawRoundedRectangle (fullBounds.reduced (0.5f), 8.0f, 1.3f);
 
     const auto m = computeMetrics();
@@ -99,12 +99,12 @@ void StepMatrixComponent::paint (juce::Graphics& g)
                 juce::Justification::centredLeft, false);
 
     g.setFont (juce::Font (juce::FontOptions (11.2f)));
-    g.setColour (juce::Colour (0xff95a8c9));
+    g.setColour (juce::Colour (0xffb7a7ad));
     g.drawText ("L-Drag: Level  |  R-Click: 1-4x",
                 juce::Rectangle<float> (m.leftColX + 4.0f, m.grid.getY() + m.headerH + 24.0f, m.leftColW - 8.0f, 20.0f),
                 juce::Justification::centredLeft, false);
 
-    g.setColour (juce::Colour (0xff7a8dab));
+    g.setColour (juce::Colour (0xff9d888f));
     g.drawText ("ON | S=Solo | RND: L=Rnd R=Clr",
                 juce::Rectangle<float> (m.leftColX + 4.0f, m.grid.getY() + m.headerH + 45.0f, m.leftColW - 8.0f, 20.0f),
                 juce::Justification::centredLeft, false);
@@ -142,12 +142,12 @@ void StepMatrixComponent::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (juce::Colour (0xff151a24));
+            g.setColour (juce::Colour (0xff1a1014));
             g.fillRoundedRectangle (pwrRect, 4.0f);
-            g.setColour (juce::Colour (0xff343e54));
+            g.setColour (juce::Colour (0xff4c2f39));
             g.drawRoundedRectangle (pwrRect, 4.0f, 1.0f);
             g.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
-            g.setColour (juce::Colour (0xff5c6780));
+            g.setColour (juce::Colour (0xff79636b));
             g.drawText ("OFF", pwrRect, juce::Justification::centred, false);
         }
 
@@ -158,17 +158,17 @@ void StepMatrixComponent::paint (juce::Graphics& g)
             g.setColour (juce::Colour (0xffffbe0b));
             g.fillRoundedRectangle (soloRect, 4.0f);
             g.setFont (juce::Font (juce::FontOptions (11.5f).withStyle ("Bold")));
-            g.setColour (juce::Colour (0xff0b0e14));
+            g.setColour (juce::Colour (0xff0e090b));
             g.drawText ("S", soloRect, juce::Justification::centred, false);
         }
         else
         {
-            g.setColour (juce::Colour (0xff151b26));
+            g.setColour (juce::Colour (0xff1b1114));
             g.fillRoundedRectangle (soloRect, 4.0f);
-            g.setColour (juce::Colour (0xff333d54));
+            g.setColour (juce::Colour (0xff4b2e39));
             g.drawRoundedRectangle (soloRect, 4.0f, 1.0f);
             g.setFont (juce::Font (juce::FontOptions (11.5f).withStyle ("Bold")));
-            g.setColour (juce::Colour (0xff8a98b3));
+            g.setColour (juce::Colour (0xffa8959c));
             g.drawText ("S", soloRect, juce::Justification::centred, false);
         }
 
@@ -183,28 +183,28 @@ void StepMatrixComponent::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (juce::Colour (0xff141925));
+            g.setColour (juce::Colour (0xff1a1014));
             g.fillRoundedRectangle (nameRect, 4.0f);
         }
 
-        g.setColour (effOn ? col : juce::Colour (0xff434d63));
+        g.setColour (effOn ? col : juce::Colour (0xff5d3946));
         g.fillRoundedRectangle (nameRect.getX() + 4.0f, nameRect.getY() + 3.0f, 3.5f, nameRect.getHeight() - 6.0f, 1.5f);
 
         g.setFont (juce::Font (juce::FontOptions (12.5f).withStyle ("Bold")));
-        g.setColour (effOn ? (isSel ? juce::Colours::white : juce::Colour (0xffe0ecff))
-                           : juce::Colour (0xff64708a));
+        g.setColour (effOn ? (isSel ? juce::Colours::white : juce::Colour (0xfff1eeef))
+                           : juce::Colour (0xff836b74));
         g.drawFittedText (kLaneNames[lane],
                           nameRect.withTrimmedLeft (11.0f).withTrimmedRight (4.0f).toNearestInt(),
                           juce::Justification::centredLeft, 1, 0.85f);
 
         // 4) Per-Lane Randomize Button ("RND")
         juce::Rectangle<float> rndRect (nameRect.getRight() + gap, cy, rndW, ch);
-        g.setColour (juce::Colour (0xff1a2336));
+        g.setColour (juce::Colour (0xff2d1b22));
         g.fillRoundedRectangle (rndRect, 4.0f);
         g.setColour (col.withAlpha (0.60f));
         g.drawRoundedRectangle (rndRect, 4.0f, 1.0f);
         g.setFont (juce::Font (juce::FontOptions (10.8f).withStyle ("Bold")));
-        g.setColour (juce::Colour (0xffc9daf5));
+        g.setColour (juce::Colour (0xffe2dcde));
         g.drawText ("RND", rndRect, juce::Justification::centred, false);
     }
 
@@ -235,13 +235,13 @@ void StepMatrixComponent::paint (juce::Graphics& g)
         }
         else if (isBeatStart)
         {
-            g.setColour (juce::Colour (0xff1c2436));
+            g.setColour (juce::Colour (0xff2e1c22));
             g.fillRoundedRectangle (numBox, 4.0f);
         }
 
         g.setFont (juce::Font (juce::FontOptions (12.5f).withStyle (isBeatStart ? "Bold" : "Regular")));
-        g.setColour (! isInRange ? juce::Colour (0xff454f66)
-                                 : (isPlaying ? juce::Colours::white : juce::Colour (0xffadc0de)));
+        g.setColour (! isInRange ? juce::Colour (0xff5f3a48)
+                                 : (isPlaying ? juce::Colours::white : juce::Colour (0xffcbc0c4)));
         g.drawText (juce::String (i + 1), numBox, juce::Justification::centred, false);
 
         // 2. Glitch Gate Level & Sub-Chop Bar
@@ -251,7 +251,7 @@ void StepMatrixComponent::paint (juce::Graphics& g)
         const int subdiv = juce::jlimit (1, 4, step.gateSubdiv.load (std::memory_order_relaxed));
 
         juce::Rectangle<float> barBox (sx + 2.5f, m.grid.getY() + m.headerH, m.stepW - 5.0f, m.gateBarH - 2.0f);
-        g.setColour (juce::Colour (0xff151b26));
+        g.setColour (juce::Colour (0xff1b1114));
         g.fillRoundedRectangle (barBox, 4.0f);
 
         const float gateVisAlpha = (isInRange && gateLaneEnabled) ? 1.0f : 0.24f;
@@ -280,7 +280,7 @@ void StepMatrixComponent::paint (juce::Graphics& g)
         }
         else
         {
-            g.setColour (juce::Colour (0xff3c4760));
+            g.setColour (juce::Colour (0xff573541));
             g.setFont (juce::Font (juce::FontOptions (11.0f).withStyle ("Bold")));
             g.drawText ("MUTE", barBox, juce::Justification::centred, false);
         }
@@ -288,14 +288,14 @@ void StepMatrixComponent::paint (juce::Graphics& g)
         if (subdiv > 1)
         {
             juce::Rectangle<float> subBadge (barBox.getX() + 2.0f, barBox.getBottom() - 16.0f, barBox.getWidth() - 4.0f, 14.0f);
-            g.setColour (juce::Colour (0xcc0b0f17));
+            g.setColour (juce::Colour (0xcc100a0c));
             g.fillRoundedRectangle (subBadge, 3.0f);
             g.setColour (juce::Colour (0xffffbe0b).withAlpha (gateVisAlpha));
             g.setFont (juce::Font (juce::FontOptions (10.5f).withStyle ("Bold")));
             g.drawText (juce::String (subdiv) + "x", subBadge, juce::Justification::centred, false);
         }
 
-        g.setColour (isPlaying ? juce::Colour (0xff00e5ff) : juce::Colour (0xff252f42));
+        g.setColour (isPlaying ? juce::Colour (0xff00e5ff) : juce::Colour (0xff39232b));
         g.drawRoundedRectangle (barBox, 4.0f, isPlaying ? 1.5f : 1.0f);
 
         // 3. 12 Multi-Effect Lanes
@@ -323,9 +323,9 @@ void StepMatrixComponent::paint (juce::Graphics& g)
             }
             else
             {
-                g.setColour (lane == selectedLane ? juce::Colour (0xff192030) : juce::Colour (0xff141a24));
+                g.setColour (lane == selectedLane ? juce::Colour (0xff211519) : juce::Colour (0xff1a1013));
                 g.fillRoundedRectangle (cell, 3.5f);
-                g.setColour (juce::Colour (0xff222a3a));
+                g.setColour (juce::Colour (0xff331f27));
                 g.drawRoundedRectangle (cell, 3.5f, 0.9f);
             }
         }
@@ -492,6 +492,7 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
       zoomCallback (std::move (onZoomRequested)),
       stepMatrix (p)
 {
+    addAndMakeVisible (brand);
     stepMatrix.onLaneSelected = [this] (int laneIdx)
     {
         selectInspectorLane (laneIdx);
@@ -499,7 +500,7 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
     addAndMakeVisible (stepMatrix);
 
     // --- Header Bar Controls ---
-    seqEnableBtn.setColour (juce::ToggleButton::textColourId, juce::Colour (0xffe8f1ff));
+    seqEnableBtn.setColour (juce::ToggleButton::textColourId, juce::Colour (0xfff5f2f3));
     seqEnableBtn.setColour (juce::ToggleButton::tickColourId, juce::Colour (0xff00e5ff));
     addAndMakeVisible (seqEnableBtn);
     seqEnableAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
@@ -539,12 +540,12 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
     savePresetBtn.onClick = [this]() { openSavePresetDialog(); };
     addAndMakeVisible (savePresetBtn);
 
-    loadPresetBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1d2638));
+    loadPresetBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2f1d24));
     loadPresetBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff9ec5ff));
     loadPresetBtn.onClick = [this]() { openLoadPresetDialog(); };
     addAndMakeVisible (loadPresetBtn);
 
-    randomBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f293d));
+    randomBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff331f27));
     randomBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff00e5ff));
     randomBtn.onClick = [this]()
     {
@@ -556,7 +557,7 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
     };
     addAndMakeVisible (randomBtn);
 
-    clearBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f293d));
+    clearBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff331f27));
     clearBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffff6b6b));
     clearBtn.onClick = [this]()
     {
@@ -574,7 +575,7 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
     };
     addAndMakeVisible (testLoopBtn);
 
-    guideBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff142630));
+    guideBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1f1317));
     guideBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff00e5ff));
     guideBtn.setTooltip ("Open Interactive Quick-Start Guide & Tutorial");
     guideBtn.onClick = [this]() { openTutorial(); };
@@ -610,7 +611,7 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
         addAndMakeVisible (btn);
     }
 
-    rndParamsBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff1c2638));
+    rndParamsBtn.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff2f1d23));
     rndParamsBtn.setColour (juce::TextButton::textColourOffId, juce::Colour (0xff00e5ff));
     rndParamsBtn.onClick = [this]()
     {
@@ -625,8 +626,8 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
     setupKnob  (swingKnob,        "swing",        "SWING %",   juce::Colour (0xff00e5ff));
     setupKnob  (fallbackBpmKnob,  "fallbackBpm",  "INT BPM",   juce::Colour (0xffffbe0b));
     setupKnob  (toneFilterKnob,   "toneFilter",   "DJ LP/HP",  juce::Colour (0xffff7b00));
-    setupKnob  (dryWetKnob,       "dryWet",       "DRY / WET", juce::Colour (0xffe0ecff));
-    setupKnob  (outputGainKnob,   "outputGain",   "OUT dB",    juce::Colour (0xffe0ecff));
+    setupKnob  (dryWetKnob,       "dryWet",       "DRY / WET", juce::Colour (0xfff1eeef));
+    setupKnob  (outputGainKnob,   "outputGain",   "OUT dB",    juce::Colour (0xfff1eeef));
 
     // --- 1. Trance / Glitch Gate ---
     const auto cGate = kLaneColours[0];
@@ -651,7 +652,7 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
 
     trancePatternLabel.setText ("TRANCE RHYTHM", juce::dontSendNotification);
     trancePatternLabel.setFont (juce::Font (juce::FontOptions (12.0f).withStyle ("Bold")));
-    trancePatternLabel.setColour (juce::Label::textColourId, juce::Colour (0xffaec0de));
+    trancePatternLabel.setColour (juce::Label::textColourId, juce::Colour (0xffccc0c4));
     trancePatternLabel.setJustificationType (juce::Justification::centred);
     trancePatternLabel.setMinimumHorizontalScale (0.78f);
     addAndMakeVisible (trancePatternLabel);
@@ -766,7 +767,7 @@ void GlitchMainContentView::setupKnob (LabeledKnob& k, const juce::String& param
 
     k.label.setText (title, juce::dontSendNotification);
     k.label.setFont (juce::Font (juce::FontOptions (12.0f).withStyle ("Bold")));
-    k.label.setColour (juce::Label::textColourId, juce::Colour (0xffaec0de));
+    k.label.setColour (juce::Label::textColourId, juce::Colour (0xffccc0c4));
     k.label.setJustificationType (juce::Justification::centred);
     k.label.setMinimumHorizontalScale (0.80f);
     addAndMakeVisible (k.label);
@@ -783,7 +784,7 @@ void GlitchMainContentView::setupCombo (LabeledCombo& c, const juce::String& par
 
     c.label.setText (title, juce::dontSendNotification);
     c.label.setFont (juce::Font (juce::FontOptions (12.0f).withStyle ("Bold")));
-    c.label.setColour (juce::Label::textColourId, juce::Colour (0xffaec0de));
+    c.label.setColour (juce::Label::textColourId, juce::Colour (0xffccc0c4));
     c.label.setJustificationType (juce::Justification::centred);
     c.label.setMinimumHorizontalScale (0.80f);
     addAndMakeVisible (c.label);
@@ -796,7 +797,7 @@ void GlitchMainContentView::setupToggle (LabeledToggle& t, const juce::String& p
                                          const juce::String& title, juce::Colour accent)
 {
     t.button.setButtonText (title);
-    t.button.setColour (juce::ToggleButton::textColourId, juce::Colour (0xffe4eefc));
+    t.button.setColour (juce::ToggleButton::textColourId, juce::Colour (0xfff2eef0));
     t.button.setColour (juce::ToggleButton::tickColourId, accent);
     addAndMakeVisible (t.button);
 
@@ -837,9 +838,9 @@ void GlitchMainContentView::selectInspectorLane (int laneIndex)
         const juce::Colour col = kLaneColours[i];
 
         btn.setColour (juce::TextButton::buttonColourId,
-                       isActive ? col.withAlpha (0.34f) : juce::Colour (0xff151b28));
+                       isActive ? col.withAlpha (0.34f) : juce::Colour (0xff1c1115));
         btn.setColour (juce::TextButton::textColourOffId,
-                       isActive ? juce::Colours::white : (isEffOn ? col.withAlpha (0.94f) : juce::Colour (0xff525d75)));
+                       isActive ? juce::Colours::white : (isEffOn ? col.withAlpha (0.94f) : juce::Colour (0xff6f4454)));
     }
 
     rndParamsBtn.setColour (juce::TextButton::textColourOffId, kLaneColours[activeInspectorLane]);
@@ -1106,31 +1107,16 @@ void GlitchMainContentView::tickUI()
 
 void GlitchMainContentView::paint (juce::Graphics& g)
 {
-    juce::ColourGradient bgGrad (juce::Colour (0xff0b0e14), 0.0f, 0.0f,
-                                 juce::Colour (0xff121722), 0.0f, static_cast<float> (getHeight()), false);
+    juce::ColourGradient bgGrad (juce::Colour (0xff0e090b), 0.0f, 0.0f,
+                                 juce::Colour (0xff180f12), 0.0f, static_cast<float> (getHeight()), false);
     g.setGradientFill (bgGrad);
     g.fillAll();
 
     // --- Header Bar ---
-    g.setColour (juce::Colour (0xff111622));
+    g.setColour (juce::Colour (0xff170e12));
     g.fillRoundedRectangle (headerRect.toFloat(), 8.0f);
-    g.setColour (juce::Colour (0xff242e44));
+    g.setColour (juce::Colour (0xff3a242c));
     g.drawRoundedRectangle (headerRect.toFloat(), 8.0f, 1.3f);
-
-    const float titleX = static_cast<float> (headerRect.getX() + 14);
-    const float titleY = static_cast<float> (headerRect.getY() + 6);
-    g.setFont (juce::Font (juce::FontOptions (19.5f).withStyle ("Bold")));
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (titleX, titleY + 1.0f, 154.0f, 22.0f), juce::Colour (0xff00e5ff));
-
-    g.setFont (juce::Font (juce::FontOptions (19.0f).withStyle ("Bold")));
-    g.setColour (juce::Colours::white);
-    g.drawText ("// GLITCHFX 12X", juce::Rectangle<float> (titleX + 158.0f, titleY, 160.0f, 24.0f), juce::Justification::centredLeft);
-
-    g.setFont (juce::Font (juce::FontOptions (10.2f)));
-    g.setColour (juce::Colour (0xff8ca0c2));
-    g.drawText ("12-LANE SEQUENCED MULTI-FX + GRANULAR",
-                juce::Rectangle<float> (titleX, titleY + 26.0f, 290.0f, 16.0f),
-                juce::Justification::centredLeft);
 
     // Sync Badge
     if (! syncBadgeRect.isEmpty())
@@ -1141,7 +1127,7 @@ void GlitchMainContentView::paint (juce::Graphics& g)
         const float bpm      = audioProcessor.getCurrentBpm();
         const auto sb = syncBadgeRect.toFloat();
 
-        juce::Colour statusCol = juce::Colour (0xff6c7890);
+        juce::Colour statusCol = juce::Colour (0xff8b717a);
         juce::String statusTxt = "DAW WAIT";
         if (synced)
         {
@@ -1159,7 +1145,7 @@ void GlitchMainContentView::paint (juce::Graphics& g)
             statusTxt = audioProcessor.isTestToneActive() ? "TEST RUN" : "FREE RUN";
         }
 
-        g.setColour (juce::Colour (0xff171e2e));
+        g.setColour (juce::Colour (0xff201318));
         g.fillRoundedRectangle (sb, 5.0f);
         g.setColour (statusCol);
         g.drawRoundedRectangle (sb, 5.0f, 1.2f);
@@ -1174,7 +1160,7 @@ void GlitchMainContentView::paint (juce::Graphics& g)
     if (scopeRect.getWidth() > 40)
     {
         const auto sc = scopeRect.toFloat();
-        g.setColour (juce::Colour (0xff0a0d13));
+        g.setColour (juce::Colour (0xff0d080a));
         g.fillRoundedRectangle (sc, 4.0f);
 
         std::array<AntigravityGlitchFXAudioProcessor::ScopePoint, AntigravityGlitchFXAudioProcessor::kScopeSize> scopeData;
@@ -1210,22 +1196,22 @@ void GlitchMainContentView::paint (juce::Graphics& g)
         g.fillPath (wavePath);
         g.setColour (juce::Colour (0xff00e5ff));
         g.strokePath (gatePath, juce::PathStrokeType (1.5f));
-        g.setColour (juce::Colour (0xff242e44));
+        g.setColour (juce::Colour (0xff3a242c));
         g.drawRoundedRectangle (sc, 4.0f, 1.0f);
     }
 
     // --- Bottom Rack Panel 1: Sequencer & Master ---
     {
         const auto r = masterRackRect.toFloat();
-        g.setColour (juce::Colour (0xff101520));
+        g.setColour (juce::Colour (0xff160d11));
         g.fillRoundedRectangle (r, 8.0f);
-        g.setColour (juce::Colour (0xff232c40));
+        g.setColour (juce::Colour (0xff37222a));
         g.drawRoundedRectangle (r, 8.0f, 1.3f);
 
         g.setColour (juce::Colour (0xff00e5ff));
         g.fillRoundedRectangle (r.getX() + 12.0f, r.getY() + 10.0f, 18.0f, 4.5f, 2.0f);
         g.setFont (juce::Font (juce::FontOptions (13.0f).withStyle ("Bold")));
-        g.setColour (juce::Colour (0xffe2ecfc));
+        g.setColour (juce::Colour (0xfff1edef));
         g.drawText ("SEQUENCER & MASTER", juce::Rectangle<float> (r.getX() + 36.0f, r.getY() + 4.0f, r.getWidth() - 44.0f, 18.0f),
                     juce::Justification::centredLeft);
     }
@@ -1238,7 +1224,7 @@ void GlitchMainContentView::paint (juce::Graphics& g)
         const bool effOn = audioProcessor.sequencerData.isLaneEffectivelyEnabled (laneEnum);
         const bool isSolo = audioProcessor.sequencerData.isLaneSolo (laneEnum);
 
-        g.setColour (juce::Colour (0xff101520));
+        g.setColour (juce::Colour (0xff160d11));
         g.fillRoundedRectangle (r, 8.0f);
         g.setColour (laneCol.withAlpha (0.50f));
         g.drawRoundedRectangle (r, 8.0f, 1.4f);
@@ -1247,7 +1233,7 @@ void GlitchMainContentView::paint (juce::Graphics& g)
         g.fillRoundedRectangle (r.getX() + 12.0f, r.getY() + 10.0f, 18.0f, 4.5f, 2.0f);
 
         g.setFont (juce::Font (juce::FontOptions (13.0f).withStyle ("Bold")));
-        g.setColour (juce::Colour (0xffe2ecfc));
+        g.setColour (juce::Colour (0xfff1edef));
         juce::String heading = "EFFECT SETTINGS // " + juce::String (kLaneNames[activeInspectorLane]);
         if (isSolo)
             heading += "  [SOLO]";
@@ -1265,6 +1251,7 @@ void GlitchMainContentView::resized()
 
     // 1. Header Bar (54px tall for big, clear controls)
     headerRect = bounds.removeFromTop (54);
+    brand.setBounds (headerRect.getX() + 10, headerRect.getY() + 5, 312, 44);
     bounds.removeFromTop (6);
 
     auto hRight = headerRect.reduced (8, 9);
@@ -1451,6 +1438,7 @@ AntigravityGlitchFXAudioProcessorEditor::AntigravityGlitchFXAudioProcessorEditor
           setSize (newW, newH);
       })
 {
+    const int lastWidth = p.apvts.state.getProperty ("uiWidth", GlitchMainContentView::kBaseWidth); // read first: resizing below stores the size
     setLookAndFeel (&customLookAndFeel);
     addAndMakeVisible (contentView);
 
@@ -1460,12 +1448,14 @@ AntigravityGlitchFXAudioProcessorEditor::AntigravityGlitchFXAudioProcessorEditor
                                          / static_cast<double> (GlitchMainContentView::kBaseHeight));
     setResizeLimits (924, 602, 2640, 1720);
 
-    setSize (GlitchMainContentView::kBaseWidth, GlitchMainContentView::kBaseHeight);
+    setSize (lastWidth, juce::roundToInt (static_cast<double> (lastWidth) * GlitchMainContentView::kBaseHeight / GlitchMainContentView::kBaseWidth));
+    sendLookAndFeelChange(); // value boxes pick up the suite colours
     startTimerHz (30);
 }
 
 AntigravityGlitchFXAudioProcessorEditor::~AntigravityGlitchFXAudioProcessorEditor()
 {
+    static_cast<AntigravityGlitchFXAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr); // loading a preset may have replaced it
     stopTimer();
     setLookAndFeel (nullptr);
 }
@@ -1477,11 +1467,14 @@ void AntigravityGlitchFXAudioProcessorEditor::timerCallback()
 
 void AntigravityGlitchFXAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colour (0xff0b0e14));
+    g.fillAll (juce::Colour (0xff0e090b));
 }
 
 void AntigravityGlitchFXAudioProcessorEditor::resized()
 {
+    if (getWidth() > 100)
+        static_cast<AntigravityGlitchFXAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
+
     const float scaleX = static_cast<float> (getWidth())  / static_cast<float> (GlitchMainContentView::kBaseWidth);
     const float scaleY = static_cast<float> (getHeight()) / static_cast<float> (GlitchMainContentView::kBaseHeight);
     const float scale  = juce::jmin (scaleX, scaleY);

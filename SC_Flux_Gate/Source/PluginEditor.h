@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Flux Gate
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025-2026 Sebastian Sünkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -23,6 +23,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 
 // --- ADVANCED VELOCITY VISUALIZER ---
 class FluxVisualizer : public juce::Component {
@@ -72,7 +73,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         // Hintergrund
-        g.setColour(juce::Colour::fromString("FF111111"));
+        g.setColour(juce::Colour(0xff0b0709));
         g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
 
         int steps = (int)pattern.size();
@@ -105,15 +106,15 @@ public:
 
             // Farbe basierend auf Höhe
             if (val > 0.01f) {
-                juce::Colour baseCol = juce::Colour::fromString("FF00BFFF");
+                juce::Colour baseCol = SonicCrypt::Palette::crimsonGlow;
                 if (isCurrent) baseCol = juce::Colours::white;
 
-                g.setColour(baseCol.withAlpha(0.5f + (val * 0.5f)));
+                g.setGradientFill(juce::ColourGradient(baseCol, 0.0f, barRect.getY(), isCurrent ? SonicCrypt::Palette::dim : SonicCrypt::Palette::crimson.darker(1.1f), 0.0f, totalHeight, false));
                 g.fillRoundedRectangle(barRect, 2.0f);
             }
             else {
                 // Leerer Step (Ghost)
-                g.setColour(juce::Colour::fromString("FF222222"));
+                g.setColour(juce::Colour(0xff241920));
                 if (isCurrent) g.setColour(juce::Colours::grey.withAlpha(0.5f));
 
                 juce::Rectangle<float> ghostRect(x + gap / 2, totalHeight - (totalHeight * 0.1f), stepWidth - gap, totalHeight * 0.1f);
@@ -136,114 +137,22 @@ public:
     PresetListComponent(juce::ListBox& lb, std::function<void(juce::File)> onSelect) : listBox(lb), onSelection(onSelect) {}
     int getNumRows() override { return presets.size(); }
     void paintListBoxItem(int rowNumber, juce::Graphics& g, int width, int height, bool rowIsSelected) override {
-        if (rowIsSelected) g.fillAll(juce::Colour::fromString("FF00BFFF").withAlpha(0.3f));
-        g.setColour(rowIsSelected ? juce::Colour::fromString("FF00BFFF") : juce::Colours::white);
-        g.setFont(14.0f);
-        g.drawText(presets[rowNumber].getFileNameWithoutExtension(), 5, 0, width, height, juce::Justification::centredLeft);
+        if (rowIsSelected) { g.setColour(SonicCrypt::Palette::crimson.withAlpha(0.55f)); g.fillRoundedRectangle(juce::Rectangle<float>(2.0f, 1.0f, (float)width - 4.0f, (float)height - 2.0f), 3.0f); }
+        if (!juce::isPositiveAndBelow(rowNumber, presets.size())) return;
+        g.setColour(rowIsSelected ? juce::Colours::white : SonicCrypt::Palette::text.withAlpha(0.85f)); g.setFont(SonicCrypt::plainFont(13.0f));
+        g.drawText(presets[rowNumber].getFileNameWithoutExtension(), 10, 0, width - 16, height, juce::Justification::centredLeft);
     }
-    void listBoxItemClicked(int row, const juce::MouseEvent&) override { if (onSelection) onSelection(presets[row]); }
+    void listBoxItemClicked(int row, const juce::MouseEvent&) override { if (onSelection && juce::isPositiveAndBelow(row, presets.size())) onSelection(presets[row]); }
     void refresh(const juce::File& folder) { presets.clear(); if (folder.isDirectory()) for (auto entry : juce::RangedDirectoryIterator(folder, false, "*.scp")) presets.add(entry.getFile()); listBox.updateContent(); }
 private: juce::ListBox& listBox; juce::Array<juce::File> presets; std::function<void(juce::File)> onSelection;
 };
 
-// --- ABOUT ---
-class AboutOverlay : public juce::Component {
-public:
-    AboutOverlay() {
-        // OK Button
-        okButton.setButtonText("OK");
-        okButton.setColour(juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
-        okButton.onClick = [this] { setVisible(false); };
-        addAndMakeVisible(okButton);
-
-        // AGPL Lizenz Link
-        licenseLink.setButtonText("GNU AGPL v3 License");
-        licenseLink.setURL(juce::URL("https://www.gnu.org/licenses/agpl-3.0.html.en"));
-        // Akzentfarbe für Flux Gate (Deep Sky Blue)
-        licenseLink.setColour(juce::HyperlinkButton::textColourId, juce::Colour::fromString("FF00BFFF"));
-        addAndMakeVisible(licenseLink);
-
-        // JUCE Link
-        juceLink.setButtonText("Made with JUCE");
-        juceLink.setURL(juce::URL("https://juce.com"));
-        juceLink.setColour(juce::HyperlinkButton::textColourId, juce::Colours::white.withAlpha(0.6f));
-        addAndMakeVisible(juceLink);
-    }
-
-    void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colours::black.withAlpha(0.85f)); // Etwas dunklerer Background wie im Original Flux Gate Code
-
-        // Layout (Einheitliche Größe wie bei den anderen Plugins)
-        auto area = getLocalBounds().toFloat().withSizeKeepingCentre(500, 280);
-
-        // Hintergrund Panel
-        g.setColour(juce::Colour::fromString("FF1E1E1E").darker(0.2f));
-        g.fillRoundedRectangle(area, 10.0f);
-        g.setColour(juce::Colours::black);
-        g.drawRoundedRectangle(area, 10.0f, 2.0f);
-
-        auto content = area.reduced(20);
-
-        // Icon (Flux Gate Blau)
-        auto iconArea = content.removeFromLeft(80).removeFromTop(80);
-        iconArea.setY(iconArea.getY() + 20);
-        g.setColour(juce::Colour::fromString("FF00BFFF"));
-        g.fillEllipse(iconArea);
-        g.setColour(juce::Colours::black.withAlpha(0.3f));
-        g.setFont(juce::FontOptions(50.0f).withStyle("Bold"));
-        g.drawText("i", iconArea.toNearestInt(), juce::Justification::centred);
-
-        content.removeFromLeft(20);
-
-        // Überschrift
-        g.setColour(juce::Colours::white);
-        g.setFont(juce::FontOptions(20.0f).withStyle("Bold"));
-        g.drawText("About SonicCrypt Flux Gate", content.removeFromTop(30).toNearestInt(), juce::Justification::topLeft);
-
-        // Entwickler
-        g.setFont(juce::FontOptions(15.0f));
-        g.drawText(juce::CharPointer_UTF8("Idea & Development: Sebastian S\xc3\xbc\x6ekler"), content.removeFromTop(25).toNearestInt(), juce::Justification::topLeft);
-
-        // Beschreibung
-        g.setColour(juce::Colours::grey);
-        g.setFont(juce::FontOptions(13.0f));
-        g.drawFittedText("Audio Triggered Euclidean Sequencer.\n\nVersion: 1.0", content.removeFromTop(50).toNearestInt(), juce::Justification::topLeft, 3);
-
-        // Label "Licensed under:"
-        g.drawText("Licensed under:", content.removeFromTop(20).toNearestInt(), juce::Justification::topLeft);
-
-        // --- Steinberg Trademark Hinweis (Footer) ---
-        auto footerArea = area.removeFromBottom(20).reduced(10, 0);
-        g.setColour(juce::Colours::grey.withAlpha(0.5f));
-        g.setFont(10.0f);
-        g.drawFittedText("VST is a registered trademark of Steinberg Media Technologies GmbH.", footerArea.toNearestInt(), juce::Justification::centred, 1);
-    }
-
-    void resized() override {
-        auto area = getLocalBounds().withSizeKeepingCentre(500, 280);
-
-        // OK Button
-        okButton.setBounds(area.getX() + 350, area.getBottom() - 45, 80, 25);
-
-        // Lizenz Link
-        licenseLink.setBounds(area.getX() + 120, area.getY() + 145, 150, 20);
-
-        // JUCE Link 
-        juceLink.setBounds(area.getX() + 20, area.getBottom() - 45, 120, 25);
-    }
-
-private:
-    juce::TextButton okButton;
-    juce::HyperlinkButton licenseLink;
-    juce::HyperlinkButton juceLink;
-};
-
 // --- HEADER ---
-class SonicCryptFluxGateAudioProcessorEditor : public juce::AudioProcessorEditor, public juce::Button::Listener, public juce::Timer
+class FluxGateContentView : public juce::Component, public juce::Button::Listener, public juce::Timer
 {
 public:
-    SonicCryptFluxGateAudioProcessorEditor(SonicCryptFluxGateAudioProcessor&);
-    ~SonicCryptFluxGateAudioProcessorEditor() override;
+    FluxGateContentView(SonicCryptFluxGateAudioProcessor&);
+    ~FluxGateContentView() override;
     void paint(juce::Graphics&) override;
     void resized() override;
     void buttonClicked(juce::Button*) override;
@@ -251,18 +160,17 @@ public:
 
 private:
     SonicCryptFluxGateAudioProcessor& audioProcessor;
-    const int BASE_WIDTH = 1000; const int BASE_HEIGHT = 600;
-    bool constructorFinished = false;
+    SonicCrypt::SuiteLookAndFeel lnf;
+    SonicCrypt::BrandHeader brand { "FLUX GATE", "EUCLIDEAN RHYTHM GATE",
+                                    "Slices pads, drones and vocals into mathematically balanced Euclidean rhythms." };
+    juce::Rectangle<int> presetCard, patternCard, geometryCard, grooveCard, outputCard;
 
-    juce::GroupComponent presetGroup{ "presets", "PRESETS" };
     juce::ListBox presetListBox; std::unique_ptr<PresetListComponent> presetListModel;
     juce::TextButton savePresetButton{ "SAVE" }, refreshButton{ "REFRESH" };
-    juce::ImageButton logoButton; juce::TextButton copyrightBtn{ "info" };
-    juce::TextButton guideBtn{ "GUIDE / TUTORIAL" };
+    juce::TextButton guideBtn{ "GUIDE" };
     std::unique_ptr<juce::Component> tutorialOverlay;
     void openTutorial();
     void closeTutorial();
-    juce::Image logoImage;
 
     FluxVisualizer visualizer;
     juce::TextButton fluxButton{ "FLUX" };
@@ -281,9 +189,16 @@ private:
     std::unique_ptr<SliderAtt> swingAtt, glitchAtt, rateAtt;
     std::unique_ptr<SliderAtt> smoothAtt, mixAtt, widthAtt;
 
-    AboutOverlay aboutOverlay;
     std::shared_ptr<juce::FileChooser> fileChooser;
-    void setupKnob(juce::Slider& s, juce::Label& l, std::unique_ptr<SliderAtt>& att, juce::String paramId, juce::String name);
+    void setupKnob(juce::Slider& s, juce::Label& l, std::unique_ptr<SliderAtt>& att, juce::String paramId, juce::String name, juce::Colour accent);
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SonicCryptFluxGateAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FluxGateContentView)
+};
+
+// Freely scalable plugin window around the content view.
+class SonicCryptFluxGateAudioProcessorEditor : public SonicCrypt::ScaledEditor<FluxGateContentView, 1060, 680>
+{
+public:
+    explicit SonicCryptFluxGateAudioProcessorEditor (SonicCryptFluxGateAudioProcessor& p)
+        : ScaledEditor (p, p.lastUIWidth, [&p] (int w, int h) { p.lastUIWidth = w; p.lastUIHeight = h; }) {}
 };

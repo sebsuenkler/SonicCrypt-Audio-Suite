@@ -194,6 +194,7 @@ void HgVoxHelpOverlay::resized()
 HellgateVoxContentView::HellgateVoxContentView (HellgateVoxAudioProcessor& p, std::function<void (float)> onZoom)
     : processor (p), zoomCb (std::move (onZoom))
 {
+    addAndMakeVisible (brand);
     setLookAndFeel (&lnf);
 
     auto sBtn = [this] (juce::TextButton& b, juce::Colour c, std::function<void()> fn) { b.setColour (juce::TextButton::buttonColourId, c); b.onClick = std::move (fn); addAndMakeVisible (b); };
@@ -351,9 +352,6 @@ void HellgateVoxContentView::paint (juce::Graphics& g)
     auto hr = headerRect.toFloat();
     g.setColour (LNF::kCarbonPanel); g.fillRoundedRectangle (hr, 4.0f);
     g.setColour (LNF::kCrimsonCore); g.drawRoundedRectangle (hr.reduced (0.5f), 4.0f, 1.3f);
-    g.setColour (LNF::kCrimsonGlow); g.setFont (juce::Font (juce::FontOptions (19.5f, juce::Font::bold)));
-    g.drawText ("H E L L G A T E   V O X", headerRect.getX() + 14, headerRect.getY() + 3, 235, 22, juce::Justification::centredLeft);
-    SonicCrypt::drawLogo (g, juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 14), static_cast<float> (headerRect.getY() + 27), 160.0f, 18.0f), LNF::kCrimsonGlow);
 
     // Scope & GR/Peak Meter
     g.setColour (juce::Colour (0xff090608)); g.fillRoundedRectangle (scopeRect.toFloat(), 3.0f);
@@ -403,6 +401,7 @@ void HellgateVoxContentView::resized()
 {
     auto b = getLocalBounds().reduced (10);
     headerRect = b.removeFromTop (52); b.removeFromTop (8);
+    brand.setBounds (headerRect.getX() + 10, headerRect.getY() + 4, 240, 44);
     auto hr = headerRect.reduced (10, 9);
     hr.removeFromLeft (255);
     zoomBox.setBounds (hr.removeFromRight (78)); hr.removeFromRight (4);
@@ -476,12 +475,14 @@ void HellgateVoxContentView::resized()
 HellgateVoxAudioProcessorEditor::HellgateVoxAudioProcessorEditor (HellgateVoxAudioProcessor& p)
     : AudioProcessorEditor (&p), processorRef (p), content (p, [this] (float s) { applyZoomScale (s); })
 {
+    const int lastWidth = p.apvts.state.getProperty ("uiWidth", HellgateVoxContentView::kBaseW); // read first: resizing below stores the size
     addAndMakeVisible (content);
     content.setBounds (0, 0, HellgateVoxContentView::kBaseW, HellgateVoxContentView::kBaseH);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio (static_cast<double> (HellgateVoxContentView::kBaseW) / static_cast<double> (HellgateVoxContentView::kBaseH));
     setResizeLimits (860, 458, 2480, 1320);
-    setSize (HellgateVoxContentView::kBaseW, HellgateVoxContentView::kBaseH);
+    setSize (lastWidth, juce::roundToInt (static_cast<double> (lastWidth) * HellgateVoxContentView::kBaseH / HellgateVoxContentView::kBaseW));
+    sendLookAndFeelChange(); // value boxes pick up the suite colours
     startTimerHz (30);
 }
 
@@ -491,8 +492,16 @@ void HellgateVoxAudioProcessorEditor::applyZoomScale (float scale)
     setSize (juce::roundToInt (HellgateVoxContentView::kBaseW * s), juce::roundToInt (HellgateVoxContentView::kBaseH * s));
 }
 
+HellgateVoxAudioProcessorEditor::~HellgateVoxAudioProcessorEditor()
+{
+    static_cast<HellgateVoxAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr); // loading a preset may have replaced it
+}
+
 void HellgateVoxAudioProcessorEditor::resized()
 {
+    if (getWidth() > 100)
+        static_cast<HellgateVoxAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
+
     const float sc = juce::jmin (static_cast<float> (getWidth()) / static_cast<float> (HellgateVoxContentView::kBaseW),
                                  static_cast<float> (getHeight()) / static_cast<float> (HellgateVoxContentView::kBaseH));
     content.setTransform (juce::AffineTransform::scale (sc));

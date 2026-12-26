@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SonicCryptAudioSuite VERSION 1.1.0 LANGUAGES C CXX)
+project(SonicCryptAudioSuite VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,13 +21,6 @@ else()
     )
     FetchContent_MakeAvailable(JUCE)
 endif()
-
-# Shared embedded SonicCrypt logo for legacy SC_* plugins
-juce_add_binary_data(SCLogoData
-    SOURCES
-        "${CMAKE_CURRENT_LIST_DIR}/Assets/logo.png"
-)
-set_target_properties(SCLogoData PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 option(SONICCRYPT_BUILD_HELLGATE          "Build Hellgate Synthesizer" ON)
 option(SONICCRYPT_BUILD_HELLGATEVOX       "Build HellgateVox Vocal FX & Vocoder" ON)

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SC_Seq VERSION 1.1.0 LANGUAGES C CXX)
+project(SC_Seq VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,11 +21,6 @@ if(NOT TARGET juce::juce_core)
         )
         FetchContent_MakeAvailable(JUCE)
     endif()
-endif()
-
-if(NOT TARGET SCLogoData)
-    juce_add_binary_data(SCLogoData SOURCES "${CMAKE_CURRENT_LIST_DIR}/../Assets/logo.png")
-    set_target_properties(SCLogoData PROPERTIES POSITION_INDEPENDENT_CODE ON)
 endif()
 
 if(APPLE)
@@ -77,7 +72,6 @@ endif()
 
 target_link_libraries(SC_Seq
     PRIVATE
-        SCLogoData
         juce::juce_audio_utils
         juce::juce_audio_processors
         juce::juce_audio_formats

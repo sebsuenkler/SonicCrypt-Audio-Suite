@@ -2,7 +2,7 @@
   ==============================================================================
 
     SonicCrypt Chaos Engine
-    Copyright (C) 2025 Sebastian Sünkler
+    Copyright (C) 2025-2026 Sebastian Sünkler
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU Affero General Public License as published by
@@ -203,8 +203,8 @@ public:
     std::atomic<float> currentOutputLevel{ 0.0f };
 
     // --- UI PERSISTENCE ---
-    int lastUIWidth = 1000;
-    int lastUIHeight = 600;
+    int lastUIWidth = 1060;
+    int lastUIHeight = 660;
 
 private:
     juce::AudioProcessorValueTreeState apvts;

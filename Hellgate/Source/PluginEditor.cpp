@@ -643,6 +643,7 @@ void HgHelpOverlay::resized()
 HellgateMainContentView::HellgateMainContentView (HellgateAudioProcessor& p, std::function<void (float)> onZoom)
     : processor (p), zoomCallback (std::move (onZoom)), gateGrid (p), synthSeqGrid (p), glitchGrid (p), drumMatrix (p), miniKeyboard (p)
 {
+    addAndMakeVisible (brand);
     setLookAndFeel (&lnf);
 
     // Header
@@ -1396,10 +1397,6 @@ void HellgateMainContentView::paint (juce::Graphics& g)
         drawRadioactive (cx, cy, 15.0f, LNF::kCrimsonGlow, 0.22f + danceEnergy * 0.25f);
         drawRadioactive (cx, cy, 13.5f, danceEnergy > 0.35f ? LNF::kCyberAmber : LNF::kCrimsonGlow, 0.95f);
 
-        g.setColour (LNF::kCrimsonGlow);
-        g.setFont (juce::Font (juce::FontOptions (20.5f, juce::Font::bold)));
-        g.drawText ("H E L L G A T E", headerRect.getX() + 48, headerRect.getY() + 4, 185, 22, juce::Justification::centredLeft);
-        SonicCrypt::drawLogo (g, juce::Rectangle<float> (static_cast<float> (headerRect.getX() + 48), static_cast<float> (headerRect.getY() + 28), 162.0f, 18.0f), LNF::kCrimsonGlow);
     }
 
     // Meter
@@ -1791,6 +1788,7 @@ void HellgateMainContentView::resized()
 
     // 1. Header
     headerRect = b.removeFromTop (54); b.removeFromTop (6);
+    brand.setBounds (headerRect.getX() + 50, headerRect.getY() + 5, 190, 44);
     auto hr = headerRect.reduced (10, 10);
     hr.removeFromLeft (236);
     zoomBox.setBounds (hr.removeFromRight (66)); hr.removeFromRight (4);
@@ -2178,12 +2176,14 @@ void HellgateMainContentView::resized()
 HellgateAudioProcessorEditor::HellgateAudioProcessorEditor (HellgateAudioProcessor& p)
     : AudioProcessorEditor (&p), processorRef (p), content (p, [this] (float s) { applyZoomScale (s); })
 {
+    const int lastWidth = p.apvts.state.getProperty ("uiWidth", HellgateMainContentView::kBaseW); // read first: resizing below stores the size
     addAndMakeVisible (content);
     content.setBounds (0, 0, HellgateMainContentView::kBaseW, HellgateMainContentView::kBaseH);
     setResizable (true, true);
     getConstrainer()->setFixedAspectRatio (static_cast<double> (HellgateMainContentView::kBaseW) / static_cast<double> (HellgateMainContentView::kBaseH));
     setResizeLimits (920, 533, 2760, 1600);
-    setSize (HellgateMainContentView::kBaseW, HellgateMainContentView::kBaseH);
+    setSize (lastWidth, juce::roundToInt (static_cast<double> (lastWidth) * HellgateMainContentView::kBaseH / HellgateMainContentView::kBaseW));
+    sendLookAndFeelChange(); // value boxes pick up the suite colours
     startTimerHz (30);
 }
 
@@ -2193,8 +2193,16 @@ void HellgateAudioProcessorEditor::applyZoomScale (float scale)
     setSize (juce::roundToInt (HellgateMainContentView::kBaseW * s), juce::roundToInt (HellgateMainContentView::kBaseH * s));
 }
 
+HellgateAudioProcessorEditor::~HellgateAudioProcessorEditor()
+{
+    static_cast<HellgateAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr); // loading a preset may have replaced it
+}
+
 void HellgateAudioProcessorEditor::resized()
 {
+    if (getWidth() > 100)
+        static_cast<HellgateAudioProcessor&> (processor).apvts.state.setProperty ("uiWidth", getWidth(), nullptr);
+
     const float sc = juce::jmin (static_cast<float> (getWidth()) / static_cast<float> (HellgateMainContentView::kBaseW),
                                  static_cast<float> (getHeight()) / static_cast<float> (HellgateMainContentView::kBaseH));
     content.setTransform (juce::AffineTransform::scale (sc));

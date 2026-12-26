@@ -3,55 +3,95 @@
 
 namespace SonicCrypt
 {
-// Crisp resolution-independent vector SonicCrypt wordmark + concentric soundwave emblem
-inline void drawLogo (juce::Graphics& g, juce::Rectangle<float> area, juce::Colour accent = juce::Colour (0xffc8d4e3))
+// The official SonicCrypt vector logo (same artwork as soniccrypt.org, 1264 x 268).
+// Parsed once and shared by every open editor.
+struct LogoArtwork
 {
-    if (area.getWidth() < 40.0f || area.getHeight() < 10.0f)
-        return;
-
-    const float h  = area.getHeight();
-    const float cy = area.getCentreY();
-    float x = area.getX();
-
-    // 1. Signature SonicCrypt Concentric Wave Arcs (left emblem)
-    const float emblemR = h * 0.44f;
-    const float cx = x + emblemR + 1.5f;
-    for (int i = 0; i < 3; ++i)
+    LogoArtwork()
     {
-        const float rad = emblemR * (1.0f - static_cast<float> (i) * 0.28f);
-        juce::Path arc;
-        arc.addCentredArc (cx, cy, rad, rad, 0.0f,
-                           juce::MathConstants<float>::pi * 0.22f,
-                           juce::MathConstants<float>::pi * 1.78f, true);
-        g.setColour (i == 0 ? accent.withAlpha (0.95f) : juce::Colours::white.withAlpha (0.80f - static_cast<float> (i) * 0.15f));
-        g.strokePath (arc, juce::PathStrokeType (juce::jmax (1.1f, h * 0.075f), juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        static const char* const svg =
+        R"SCLOGO(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1264 268" width="1264" height="268">
+<g fill="#a2a8b0">
+<rect x="9.00" y="131.50" width="6.00" height="6.00" rx="1.0"/>
+<rect x="24.00" y="130.50" width="6.00" height="8.00" rx="1.0"/>
+<rect x="39.00" y="128.00" width="6.00" height="13.00" rx="1.0"/>
+<rect x="54.00" y="123.00" width="6.00" height="23.00" rx="1.0"/>
+<rect x="69.00" y="113.50" width="6.00" height="42.00" rx="1.0"/>
+<rect x="84.00" y="106.50" width="6.00" height="56.00" rx="1.0"/>
+<rect x="99.00" y="77.50" width="6.00" height="114.00" rx="1.0"/>
+<rect x="114.00" y="105.50" width="6.00" height="58.00" rx="1.0"/>
+</g>
+<g>
+<path d="M 339.86 241.03 A 128.50 128.50 0 1 1 336.09 25.53" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 360.44 45.24 A 128.50 128.50 0 0 1 387.14 86.36" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 315.79 241.84 A 117.50 117.50 0 1 1 326.75 32.74" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 347.29 201.03 A 103.50 103.50 0 1 1 347.29 67.97" fill="none" stroke="#8c929a" stroke-width="12.0" stroke-linecap="round"/>
+<path d="M 286.50 221.56 A 89.00 89.00 0 1 1 286.50 47.44" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 284.22 210.80 A 78.00 78.00 0 1 1 284.22 58.20" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 278.56 201.17 A 67.50 67.50 0 0 1 209.54 100.75" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 217.84 89.33 A 67.50 67.50 0 0 1 277.39 67.66" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 266.03 190.97 A 56.50 56.50 0 0 1 216.79 158.38" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 212.73 146.25 A 56.50 56.50 0 0 1 266.03 78.03" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 253.94 177.77 A 45.50 45.50 0 0 1 253.94 91.23" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+<path d="M 248.15 163.93 A 35.50 35.50 0 0 1 248.15 105.07" fill="none" stroke="#767b82" stroke-width="4.2" stroke-linecap="butt"/>
+</g>
+<g>
+<path d="M311.87559483344666 107.19714479945615 301.3215499660095 116.52753229095853Q295.76410605030594 108.77770224337186 290.00271923861317 108.77770224337186Q287.19850441876275 108.77770224337186 285.41400407885794 110.28178110129164Q283.6295037389531 111.78585995921142 283.6295037389531 113.6723317471108Q283.6295037389531 115.5588035350102 284.90414683888514 117.24133242692047Q286.63766145479264 119.4847042828008 295.35622025832765 126.87763426240653Q303.5139360978926 133.70972127804214 305.24745071380016 135.49422161794698Q309.581237253569 139.87899388171311 311.39123045547245 143.88137321549965Q313.2012236573759 147.8837525492862 313.2012236573759 152.62542488103333Q313.2012236573759 161.85384092454112 306.82800815771583 167.87015635622026Q300.45479265805574 173.88647178789938 290.2066621346023 173.88647178789938Q282.20190346702924 173.88647178789938 276.26206662134604 169.96057104010876Q270.32222977566283 166.03467029231814 266.0904146838885 157.62202583276684L278.0720598232495 150.38205302515297Q283.47654656696125 160.3242692046227 290.51257647858597 160.3242692046227Q294.1835486063902 160.3242692046227 296.681849082257 158.1828687967369Q299.18014955812373 156.04146838885111 299.18014955812373 153.23725356900067Q299.18014955812373 150.68796736913663 297.29367777022435 148.13868116927262Q295.40720598232497 145.58939496940857 288.98300475866756 140.33786539768863Q276.7464309993202 130.3446634942216 273.17743031951056 124.9146838885112Q269.6084296397009 119.4847042828008 269.6084296397009 114.08021753908906Q269.6084296397009 106.27940176750509 275.5482664853841 100.69646498980285Q281.4881033310673 95.11352821210062 290.2066621346023 95.11352821210062Q295.8150917743032 95.11352821210062 300.8881713120326 97.71380013596193Q305.96125084976205 100.31407205982325 311.87559483344666 107.19714479945615Z" fill="#ffffff" stroke="#ffffff" stroke-width="4.0" stroke-linejoin="miter" stroke-miterlimit="3"/>
+<path d="M369.8004758667573 95.11352821210062Q385.7080217539089 95.11352821210062 397.15431679129847 106.63630183548607Q408.600611828688 118.15907545887151 408.600611828688 134.72943575798777Q408.600611828688 151.14683888511217 397.3072739632903 162.51665533650578Q386.0139360978926 173.88647178789938 369.90244731475184 173.88647178789938Q353.0261726716519 173.88647178789938 341.86029911624746 162.2107409925221Q330.69442556084294 150.5350101971448 330.69442556084294 134.47450713800134Q330.69442556084294 123.71651937457511 335.8949694085656 114.69204622705642Q341.09551325628826 105.66757307953773 350.19646498980285 100.39055064581918Q359.29741672331744 95.11352821210062 369.8004758667573 95.11352821210062ZM369.64751869476544 109.08361658735555Q359.2464309993202 109.08361658735555 352.15941536369814 116.32358939496942Q345.0723997280761 123.56356220258328 345.0723997280761 134.72943575798777Q345.0723997280761 147.16995241332427 353.99490142760027 154.40992522093813Q360.9289598912304 160.0693405846363 369.90244731475184 160.0693405846363Q380.04860639021075 160.0693405846363 387.18660774983005 152.7273963290279Q394.32460910944934 145.38545207341946 394.32460910944934 134.6274643099932Q394.32460910944934 123.92046227056424 387.13562202583273 116.5020394289599Q379.9466349422162 109.08361658735555 369.64751869476544 109.08361658735555Z" fill="#ffffff" stroke="#ffffff" stroke-width="4.0" stroke-linejoin="miter" stroke-miterlimit="3"/>
+<path d="M429.6118286879674 97.0H443.27600271923865L475.44799456152276 146.35418082936778V97.0H489.7239972807614V172.0H476.0088375254929L443.88783140720597 122.79877634262407V172.0H429.6118286879674Z" fill="#ffffff" stroke="#ffffff" stroke-width="4.0" stroke-linejoin="miter" stroke-miterlimit="3"/>
+<path d="M513.2845003399049 97.0H527.4585316111489V172.0H513.2845003399049Z" fill=)SCLOGO"
+        R"SCLOGO("#ffffff" stroke="#ffffff" stroke-width="4.0" stroke-linejoin="miter" stroke-miterlimit="3"/>
+<path d="M619.9517335146159 110.20530251529573 609.9585316111488 119.73963290278722Q599.7613868116928 108.98164513936098 587.0149558123726 108.98164513936098Q576.2569680489463 108.98164513936098 568.8895309313392 116.3235893949694Q561.5220938137321 123.66553365057783 561.5220938137321 134.42352141400409Q561.5220938137321 141.91842284160435 564.7851801495581 147.73079537729436Q568.0482664853841 153.54316791298436 574.013596193066 156.8572399728076Q579.9789259007478 160.17131203263085 587.2698844323589 160.17131203263085Q593.4901427600272 160.17131203263085 598.6397008837525 157.85146159075458Q603.7892590074779 155.5316111488783 609.9585316111488 149.41332426920462L619.6458191706322 159.50849762066622Q611.3351461590755 167.61522773623386 603.9422161794698 170.75084976206662Q596.549286199864 173.88647178789938 587.0659415363698 173.88647178789938Q569.5778382053026 173.88647178789938 558.4374575118967 162.79707681849084Q547.2970768184908 151.70768184908226 547.2970768184908 134.3725356900068Q547.2970768184908 123.15567641060503 552.3701563562203 114.43711760707001Q557.4432358939497 105.718558803535 566.9010876954453 100.41604350781782Q576.3589394969408 95.11352821210062 587.2698844323589 95.11352821210062Q596.549286199864 95.11352821210062 605.1403806934059 99.03942895989124Q613.7314751869477 102.96532970768185 619.9517335146159 110.20530251529573Z" fill="#ffffff" stroke="#ffffff" stroke-width="4.0" stroke-linejoin="miter" stroke-miterlimit="3"/>
+</g>
+<g>
+<path d="M 701.10 158.60 A 37.50 37.50 0 1 1 701.10 110.40" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 710.88 172.00 L 710.88 97.00 L 740.63 97.00 A 20.25 20.25 0 0 1 740.63 137.50 L 710.88 137.50 M 738.63 137.50 L 762.88 172.00" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 772.88 97.00 L 801.88 136.00 L 830.88 97.00 M 801.88 136.00 L 801.88 172.00" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 843.88 172.00 L 843.88 97.00 L 873.25 97.00 A 20.62 20.62 0 0 1 873.25 138.25 L 843.88 138.25" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 899.88 97.00 L 955.88 97.00 M 927.88 97.00 L 927.88 172.00" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g fill="#a2a8b0">
+<rect x="975.80" y="101.50" width="4.40" height="66.00" rx="1.0"/>
+<rect x="985.80" y="120.00" width="4.40" height="29.00" rx="1.0"/>
+<rect x="996.20" y="130.70" width="7.60" height="7.60" rx="1.0"/>
+<rect x="1010.80" y="120.00" width="4.40" height="29.00" rx="1.0"/>
+<rect x="1020.80" y="114.50" width="4.40" height="40.00" rx="1.0"/>
+<rect x="1030.80" y="102.50" width="4.40" height="64.00" rx="1.0"/>
+<rect x="1040.80" y="96.00" width="4.40" height="77.00" rx="1.0"/>
+<rect x="1050.80" y="94.50" width="4.40" height="80.00" rx="1.0"/>
+<rect x="1060.80" y="76.50" width="4.40" height="116.00" rx="1.0"/>
+<rect x="1070.80" y="101.00" width="4.40" height="67.00" rx="1.0"/>
+<rect x="1080.80" y="96.50" width="4.40" height="76.00" rx="1.0"/>
+<rect x="1090.80" y="117.50" width="4.40" height="34.00" rx="1.0"/>
+<rect x="1100.80" y="118.50" width="4.40" height="32.00" rx="1.0"/>
+<rect x="1110.80" y="106.00" width="4.40" height="57.00" rx="1.0"/>
+<rect x="1120.80" y="118.50" width="4.40" height="32.00" rx="1.0"/>
+<rect x="1130.80" y="132.00" width="4.40" height="5.00" rx="1.0"/>
+<rect x="1140.80" y="91.00" width="4.40" height="87.00" rx="1.0"/>
+<rect x="1150.80" y="107.00" width="4.40" height="55.00" rx="1.0"/>
+<rect x="1160.80" y="117.00" width="4.40" height="35.00" rx="1.0"/>
+<rect x="1170.80" y="132.00" width="4.40" height="5.00" rx="1.0"/>
+<rect x="1180.80" y="118.00" width="4.40" height="33.00" rx="1.0"/>
+<rect x="1190.80" y="132.00" width="4.40" height="5.00" rx="1.0"/>
+<rect x="1200.80" y="132.00" width="4.40" height="5.00" rx="1.0"/>
+<rect x="1210.80" y="132.00" width="4.40" height="5.00" rx="1.0"/>
+<rect x="1222.00" y="132.40" width="30.00" height="4.20" rx="1.0"/>
+</g>
+</svg>)SCLOGO";
+        drawable = juce::Drawable::createFromSVGString (juce::String::fromUTF8 (svg));
     }
-    x = cx + emblemR * 0.55f + 4.0f;
 
-    // 2. Crisp Vector Bold Wordmark "SONICCRYPT"
-    const float fontH = juce::jlimit (10.5f, 22.0f, h * 0.68f);
-    juce::Font font (juce::FontOptions (fontH, juce::Font::bold));
-    font.setExtraKerningFactor (0.08f);
-    g.setFont (font);
+    std::unique_ptr<juce::Drawable> drawable;
+};
 
-    const float measuredW = juce::GlyphArrangement::getStringWidth (font, "SONICCRYPT") + 4.0f;
-    const float maxAvailW = juce::jmax (20.0f, area.getRight() - x - h * 0.72f);
-    const float textW     = juce::jmin (maxAvailW, measuredW);
-    g.setColour (juce::Colour (0xfff4f7fb));
-    g.drawText ("SONICCRYPT", juce::Rectangle<float> (x, area.getY(), textW, h), juce::Justification::centredLeft, false);
+constexpr float kLogoAspect = 1264.0f / 268.0f;
 
-    // 3. Signature Mini Waveform Bars (right accent)
-    const float barsX = x + textW + 2.0f;
-    static constexpr float kBarH[5] = { 0.26f, 0.58f, 0.92f, 0.52f, 0.24f };
-    const float bw = juce::jmax (1.2f, h * 0.075f);
-    const float gap = bw * 1.85f;
-    g.setColour (accent.withAlpha (0.85f));
-    for (int i = 0; i < 5; ++i)
-    {
-        const float bx = barsX + static_cast<float> (i) * gap;
-        if (bx + bw > area.getRight()) break;
-        const float bh = h * 0.76f * kBarH[i];
-        g.fillRoundedRectangle (bx, cy - bh * 0.5f, bw, bh, bw * 0.5f);
-    }
+// Draws the logo left-aligned and vertically centred inside the area, never distorted.
+inline void drawLogo (juce::Graphics& g, juce::Rectangle<float> area, float opacity = 1.0f)
+{
+    juce::SharedResourcePointer<LogoArtwork> art;
+    if (art->drawable != nullptr)
+        art->drawable->drawWithin (g, area, juce::RectanglePlacement (juce::RectanglePlacement::xLeft
+                                                                      | juce::RectanglePlacement::yMid), opacity);
 }
 } // namespace SonicCrypt

@@ -131,7 +131,7 @@ public:
         g.setColour (accent.withAlpha (0.45f));
         g.drawHorizontalLine (static_cast<int> (hdr.getBottom()), card.getX() + 1.0f, card.getRight() - 1.0f);
 
-        SonicCrypt::drawLogo (g, juce::Rectangle<float> (hdr.getX() + 14.0f, hdr.getY() + 11.0f, 168.0f, 22.0f), accent);
+        SonicCrypt::drawLogo (g, juce::Rectangle<float> (hdr.getX() + 14.0f, hdr.getY() + 5.0f, 164.0f, 34.0f));
         g.setFont (juce::FontOptions (14.5f, juce::Font::bold));
         g.setColour (juce::Colour (0xfff4eff2));
         g.drawText (pluginName + "  |  INTERACTIVE GUIDE & TUTORIAL",
@@ -154,7 +154,7 @@ public:
 
         g.setFont (juce::FontOptions (12.2f, juce::Font::plain));
         g.setColour (juce::Colour (0xffbfb0b7));
-        g.drawFittedText (st.subtitle, body.removeFromTop (32), juce::Justification::centredLeft, 2);
+        g.drawFittedText (st.subtitle, body.removeFromTop (32), juce::Justification::centredLeft, 2, 1.0f);
         body.removeFromTop (6);
 
         // Optional ASCII Signal Flow / Cheat Box
@@ -205,7 +205,7 @@ public:
                 inner.removeFromTop (4);
                 g.setFont (juce::FontOptions (11.6f, juce::Font::plain));
                 g.setColour (juce::Colour (0xffc9bbc2));
-                g.drawFittedText (st.cards[static_cast<size_t> (i)].second, inner, juce::Justification::topLeft, 8);
+                g.drawFittedText (st.cards[static_cast<size_t> (i)].second, inner, juce::Justification::topLeft, 8, 1.0f);
             }
         }
 

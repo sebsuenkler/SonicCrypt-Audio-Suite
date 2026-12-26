@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "../../Shared/SonicCryptSuiteUI.h"
 #include <array>
 #include <functional>
 #include <memory>
@@ -15,15 +16,17 @@ class GlitchLookAndFeel : public juce::LookAndFeel_V4
 public:
     GlitchLookAndFeel()
     {
-        setColour (juce::Slider::textBoxTextColourId,            juce::Colour (0xffe4eefc));
+        setColour (juce::Slider::textBoxTextColourId,            juce::Colour (0xfff2eef0));
         setColour (juce::Slider::textBoxOutlineColourId,         juce::Colours::transparentBlack);
-        setColour (juce::Slider::textBoxBackgroundColourId,      juce::Colour (0xff121620));
-        setColour (juce::ComboBox::backgroundColourId,           juce::Colour (0xff161b28));
-        setColour (juce::ComboBox::textColourId,                 juce::Colour (0xffeef4ff));
-        setColour (juce::ComboBox::outlineColourId,              juce::Colour (0xff323f5c));
-        setColour (juce::ComboBox::arrowColourId,                juce::Colour (0xff9db2d4));
-        setColour (juce::PopupMenu::backgroundColourId,          juce::Colour (0xff161b28));
-        setColour (juce::PopupMenu::textColourId,                juce::Colour (0xffeef4ff));
+        setColour (juce::Slider::textBoxBackgroundColourId,      juce::Colour (0xff170e11));
+        setColour (juce::ComboBox::backgroundColourId,           juce::Colour (0xff1c1115));
+        setColour (juce::ComboBox::textColourId,                 juce::Colour (0xfff7f6f6));
+        setColour (juce::ComboBox::outlineColourId,              juce::Colour (0xff4f313c));
+        setColour (juce::ComboBox::arrowColourId,                juce::Colour (0xffc0b1b7));
+        setColour (juce::PopupMenu::backgroundColourId,          juce::Colour (0xff1c1115));
+        setColour (juce::Slider::textBoxOutlineColourId,         SonicCrypt::Palette::border);
+        setColour (juce::TextButton::buttonColourId,              juce::Colour (0xff1c1318));
+        setColour (juce::PopupMenu::textColourId,                juce::Colour (0xfff7f6f6));
         setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff00b4d8));
     }
 
@@ -120,7 +123,7 @@ public:
 
         juce::Path bgArc;
         bgArc.addCentredArc (centreX, centreY, radius, radius, 0.0f, rotaryStartAngle, rotaryEndAngle, true);
-        g.setColour (juce::Colour (0xff232a3b));
+        g.setColour (juce::Colour (0xff342027));
         g.strokePath (bgArc, juce::PathStrokeType (3.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         juce::Path valArc;
@@ -129,12 +132,12 @@ public:
         g.strokePath (valArc, juce::PathStrokeType (3.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         const float innerR = juce::jmax (4.0f, radius - 6.0f);
-        juce::ColourGradient knobGrad (juce::Colour (0xff283148), centreX, centreY - innerR,
-                                       juce::Colour (0xff131824), centreX, centreY + innerR, false);
+        juce::ColourGradient knobGrad (juce::Colour (0xff3e262f), centreX, centreY - innerR,
+                                       juce::Colour (0xff190f13), centreX, centreY + innerR, false);
         g.setGradientFill (knobGrad);
         g.fillEllipse (centreX - innerR, centreY - innerR, innerR * 2.0f, innerR * 2.0f);
 
-        g.setColour (juce::Colour (0xff3b4866));
+        g.setColour (juce::Colour (0xff5a3744));
         g.drawEllipse (rx + 6.0f, ry + 6.0f, innerR * 2.0f, innerR * 2.0f, 1.3f);
 
         juce::Path pointer;
@@ -318,6 +321,8 @@ private:
     int activeInspectorLane = 0;
 
     // Layout rects
+    SonicCrypt::BrandHeader brand { "GLITCHFX", "12-LANE SEQUENCED MULTI-FX",
+                                    "Twelve-lane sequenced multi effect with gate, stutter, granular and more.", SonicCrypt::Palette::cyan };
     juce::Rectangle<int> headerRect;
     juce::Rectangle<int> syncBadgeRect;
     juce::Rectangle<int> scopeRect;
