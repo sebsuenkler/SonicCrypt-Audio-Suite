@@ -581,13 +581,39 @@ public:
         outLimGain = 1.0f;
         agDryMs   = 0.0f;
         agWetMs   = 0.0f;
-        agGainLin = 1.0f;
-        agCurrentDb = 0.0f;
+        agPeakMs  = 0.0f;
+        // A host may reset the plugin on every start: a gain that was learned for this sound stays
+        if (agLearnSec < kLearnSec || agChanged)
+        {
+            agHoldLin  = 1.0f;
+            agLearnSec = 0.0f;
+        }
+        agChanged = false;
+        wasQuiet  = true;
+        agGainLin = agHoldLin;
+        agCurrentDb = juce::Decibels::gainToDecibels (agGainLin);
         for (int c = 0; c < 2; ++c)
         {
             excDc[c].reset();
             for (int i = 0; i < 6; ++i) eqFilters[c][i].reset();
         }
+    }
+
+    /** Changes with everything that changes how loud the distorted signal is */
+    static float autoGainKey (const EngineParams& p) noexcept
+    {
+        float k = p.autoGainOn ? 1.0f : 0.0f;
+        const auto add = [&k] (float v) { k = std::fmod (k * 1.6180f + v * 7.3f + 3.1f, 4096.0f); };
+        add (p.inputGainDb); add (p.os8xHQ ? 1.0f : 0.0f); add (p.xover1Hz * 0.01f); add (p.xover2Hz * 0.01f); add (p.xover3Hz * 0.001f);
+        for (const auto& b : p.bands)
+        {
+            add (static_cast<float> (b.algo)); add (b.drive); add (b.crush); add (b.tone); add (b.mix); add (b.gainDb); add (b.width);
+            add ((b.bypass ? 1.0f : 0.0f) + (b.solo ? 2.0f : 0.0f) + (b.mute ? 4.0f : 0.0f));
+        }
+        const auto& r = p.rack;
+        add ((r.excOn ? 1.0f : 0.0f) + (r.excPre ? 2.0f : 0.0f) + (r.eqOn ? 4.0f : 0.0f) + (r.trOn ? 8.0f : 0.0f) + (r.compOn ? 16.0f : 0.0f) + (r.clipOn ? 32.0f : 0.0f) + (r.limOn ? 64.0f : 0.0f));
+        add (r.excDrive); add (r.excMix); add (r.compThreshDb); add (r.clipDriveDb); add (r.trAttack); add (r.trSustain); add (r.limCeilDb);
+        return k;
     }
 
     /** Largest block process() may be called with (longer ones have to be split) */
@@ -620,10 +646,12 @@ public:
         float* dR  = dryDelayBuf.getWritePointer (1);
 
         const int writeStart = dryDelayWrite;
+        float dryPeak = 0.0f;
         for (int n = 0; n < numSamples; ++n)
         {
             const float xL = sanitizeSample (chL[n] * inGainLin);
             const float xR = isStereo ? sanitizeSample (chR[n] * inGainLin) : xL;
+            dryPeak = std::max (dryPeak, std::max (std::abs (xL), std::abs (xR)));
             chL[n] = xL;
             if (isStereo) chR[n] = xR;
             const int wi = (writeStart + n) & delayMask;
@@ -655,10 +683,29 @@ public:
         else limGrDb = 0.0f;
 
         // Two-Stage Silence-Gated Dual-RMS Auto-Gain + Latency-Aligned Global Dry/Wet Mix + Output Trim
+        constexpr float kGatePow  = 4.0e-6f; // ~ -54 dBFS RMS gate (never boosts noise floor!)
         const float rmsAlpha  = 1.0f - std::exp (-1.0f / static_cast<float> (sr * 0.25));
         const float gainAlpha = 1.0f - std::exp (-1.0f / static_cast<float> (sr * 0.28));
+        const float peakRel   = std::exp (-1.0f / static_cast<float> (sr * 2.0));
+        const float sampleSec = static_cast<float> (1.0 / sr);
+
+        // After loading, and when the sound was changed during a pause (preset, knobs, auto gain switched on), the right
+        // gain is not known yet: it is learned within the first milliseconds of the next note. In all other cases the
+        // gain follows slowly, and a pause keeps it, so that every note starts at the level of the one before.
+        const float agKey = autoGainKey (p);
+        if (agKey != lastAgKey)
+        {
+            agChanged = lastAgKey >= 0.0f; // nothing to forget in the very first block
+            lastAgKey = agKey;
+        }
+        const bool quiet = dryPeak < 0.0005f; // -66 dBFS: nothing is playing
+        if (agChanged && (quiet || wasQuiet)) // some hosts do not call the plugin at all in a pause
+        {
+            agChanged = false;
+            agLearnSec = agDryMs = agWetMs = agPeakMs = 0.0f;
+        }
+        wasQuiet = quiet;
         const float gMix      = juce::jlimit (0.0f, 1.0f, p.globalMix);
-        constexpr float kGatePow = 4.0e-6f; // ~ -54 dBFS RMS gate (never boosts noise floor!)
 
         // Auto-gain, dry mix and output trim come after the rack limiter and can push the signal
         // over its ceiling again, so the same ceiling guards the plugin output as well
@@ -680,13 +727,32 @@ public:
             agDryMs += rmsAlpha * (dryPow - agDryMs);
             agWetMs += rmsAlpha * (wetPow - agWetMs);
 
-            float targetAg = 1.0f;
-            if (p.autoGainOn && agDryMs > kGatePow && agWetMs > kGatePow)
+            if (! p.autoGainOn)
+            {
+                agGainLin += gainAlpha * (1.0f - agGainLin);
+            }
+            else if (agDryMs > kGatePow && agWetMs > kGatePow)
             {
                 const float ratio = std::sqrt (agDryMs / agWetMs);
-                targetAg = juce::jlimit (0.125f, 7.943f, ratio); // clamp -18 dB .. +18 dB
+                const float targetAg = juce::jlimit (0.125f, 7.943f, ratio); // clamp -18 dB .. +18 dB
+
+                float alpha = gainAlpha;
+                if (agLearnSec < kLearnSec) // within 0.5 ms at first, slower with every sample
+                {
+                    alpha = std::max (gainAlpha, sampleSec / (0.0005f + 0.12f * agLearnSec));
+                    agLearnSec += sampleSec;
+                }
+                agGainLin += alpha * (targetAg - agGainLin);
+
+                // What to keep in a pause: the gain of the loud part of the notes, not of their last quiet milliseconds
+                agPeakMs = std::max (agDryMs, agPeakMs * peakRel);
+                if (agDryMs > 0.25f * agPeakMs)
+                    agHoldLin += alpha * (targetAg - agHoldLin);
             }
-            agGainLin += gainAlpha * ((p.autoGainOn ? targetAg : 1.0f) - agGainLin);
+            else
+            {
+                agGainLin += gainAlpha * (agHoldLin - agGainLin);
+            }
 
             wetL *= agGainLin;
             wetR *= agGainLin;
@@ -1007,6 +1073,12 @@ private:
     float outLimGain = 1.0f;
 
     float agDryMs = 0.0f, agWetMs = 0.0f, agGainLin = 1.0f, agCurrentDb = 0.0f;
+    float agHoldLin = 1.0f, agPeakMs = 0.0f;       // gain to keep in pauses, loudest part of the last notes
+    static constexpr float kLearnSec = 0.6f;
+    float agLearnSec = 0.0f;                       // how long the gain has been learned since the start or the last change
+    float lastAgKey = -1.0f;
+    bool  wasQuiet  = true;
+    bool  agChanged = false;                       // the sound was changed since the last pause
 };
 
 } // namespace Overpressure

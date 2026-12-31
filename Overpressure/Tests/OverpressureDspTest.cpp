@@ -34,8 +34,88 @@ static float computeRms (const juce::AudioBuffer<float>& buf, int startSample = 
     return count > 0 ? static_cast<float> (std::sqrt (sum / count)) : 0.0f;
 }
 
-int main()
+/** Plays the same note six times with pauses in between and returns how much louder (dB) each one comes out than it went in.
+    noteMs: only this much of every note is measured. */
+struct NoteLevels { std::vector<float> db; float peakJump = 0.0f; };
+static NoteLevels playNotes (Overpressure::OverpressureEngine& eng, const Overpressure::EngineParams& p, double sr, int block, int source, float pauseSec, double measureMs)
 {
+    NoteLevels result;
+    const int noteLen = static_cast<int> (sr * 0.45), pauseLen = static_cast<int> (sr * pauseSec);
+    const int lat = eng.getLatencySamples (p.os8xHQ);
+    std::vector<float> dry, wet;
+    for (int note = 0; note < 6; ++note)
+    {
+        for (int n = 0; n < noteLen + pauseLen; ++n)
+        {
+            const float t = static_cast<float> (n / sr);
+            float x = 0.0f;
+            if (n < noteLen)
+            {
+                if (source == 0)      // bass note
+                {
+                    const float ph = std::fmod (t * 82.4f, 1.0f);
+                    x = 0.35f * (2.0f * ph - 1.0f) * std::min (1.0f, t * 400.0f) * std::min (1.0f, (noteLen - n) / static_cast<float> (sr * 0.01));
+                }
+                else if (source == 1) // kick
+                    x = 0.7f * std::exp (-t * 9.0f) * std::sin (6.2831853f * (48.0f * t + 4.0f * (1.0f - std::exp (-t * 38.0f))));
+                else                  // plucked chord
+                    x = 0.16f * std::exp (-t * 6.0f) * (std::sin (6.2831853f * 220.0f * t) + std::sin (6.2831853f * 277.2f * t) + std::sin (6.2831853f * 329.6f * t));
+            }
+            dry.push_back (x);
+        }
+    }
+    juce::AudioBuffer<float> buf (2, block);
+    for (size_t pos = 0; pos < dry.size(); pos += static_cast<size_t> (block))
+    {
+        for (int n = 0; n < block; ++n)
+        {
+            const float x = pos + static_cast<size_t> (n) < dry.size() ? dry[pos + static_cast<size_t> (n)] : 0.0f;
+            buf.setSample (0, n, x); buf.setSample (1, n, x);
+        }
+        eng.process (buf, p);
+        for (int n = 0; n < block; ++n) wet.push_back (buf.getSample (0, n));
+    }
+    const int len = static_cast<int> (sr * measureMs / 1000.0);
+    for (int note = 0; note < 6; ++note)
+    {
+        const size_t at = static_cast<size_t> (note) * static_cast<size_t> (noteLen + pauseLen);
+        double a = 1.0e-12, b = 1.0e-12;
+        for (int n = 0; n < len; ++n)
+        {
+            a += static_cast<double> (dry[at + static_cast<size_t> (n)]) * dry[at + static_cast<size_t> (n)];
+            b += static_cast<double> (wet[at + static_cast<size_t> (n + lat)]) * wet[at + static_cast<size_t> (n + lat)];
+        }
+        result.db.push_back (static_cast<float> (10.0 * std::log10 (b / a)));
+    }
+    return result;
+}
+
+static Overpressure::EngineParams loudParams (int algo, float drive, float gainDb)
+{
+    Overpressure::EngineParams p;
+    for (auto& b : p.bands) { b.algo = algo; b.drive = drive; b.mix = 1.0f; b.gainDb = gainDb; }
+    p.rack.limOn = false; p.rack.clipOn = false;
+    return p;
+}
+
+int main (int argc, char** argv)
+{
+    if (argc > 1) // table for listening tests: level of six equal notes
+    {
+        for (int source = 0; source < 3; ++source)
+            for (int algo : { 0, 3, 7, 12, 17 })
+                for (float gain : { -9.0f, 9.0f })
+                {
+                    Overpressure::OverpressureEngine eng;
+                    eng.prepare (48000.0, 512);
+                    const auto r = playNotes (eng, loudParams (algo, 0.85f, gain), 48000.0, 512, source, 0.9f, 400.0);
+                    std::cout << source << " algo " << algo << " gain " << gain << " :";
+                    for (float d : r.db) std::cout << " " << std::round (d * 10.0f) / 10.0f;
+                    std::cout << "\n";
+                }
+        return 0;
+    }
+
     constexpr double kSR = 48000.0;
     constexpr int kBlock = 512;
 
@@ -334,6 +414,39 @@ int main()
             }
         }
         check (randOk, "50 random multi-band + 5-module rack chaos rolls stay 100% finite and safety-limited");
+    }
+
+    // First note: the auto gain used to be learned during the first note, which came out up to 15 dB too loud
+    {
+        float worstBass = 0.0f, worstDecay = 0.0f, worstPause = 0.0f, worstRestart = 0.0f, worstPreset = 0.0f;
+        for (auto [sr, block] : { std::pair<double, int> { 44100.0, 512 }, std::pair<double, int> { 96000.0, 64 } })
+                for (int algo : { 0, 3, 7, 12, 17 })
+                    for (float gain : { -9.0f, 9.0f })
+                        for (int source = 0; source < 3; ++source)
+                        {
+                            Overpressure::OverpressureEngine eng;
+                            eng.prepare (sr, block);
+                            const auto p = loudParams (algo, 0.85f, gain);
+                            const auto r = playNotes (eng, p, sr, block, source, 0.9f, 400.0);
+                            float& worst = source == 0 ? worstBass : worstDecay;
+                            worst = std::max (worst, std::abs (r.db[0] - r.db[5]));
+                            if (block != 512 || source != 0) continue;
+
+                            const auto later = playNotes (eng, p, sr, block, source, 5.0f, 400.0); // long pauses
+                            for (float d : later.db) worstPause = std::max (worstPause, std::abs (d - r.db[5]));
+                            eng.resetState(); // transport start
+                            worstRestart = std::max (worstRestart, std::abs (playNotes (eng, p, sr, block, source, 0.2f, 400.0).db[0] - r.db[5]));
+
+                            const auto other = loudParams (algo, 0.3f, -gain); // another preset in a pause
+                            const auto q = playNotes (eng, other, sr, block, source, 0.9f, 400.0);
+                            worstPreset = std::max (worstPreset, std::abs (q.db[0] - q.db[5]));
+                        }
+        std::cout << "  -> First note against the sixth: held " << worstBass << " dB, decaying " << worstDecay << " dB, after 5 s pause " << worstPause
+                  << " dB, after a restart " << worstRestart << " dB, after a new preset " << worstPreset << " dB\n";
+        check (worstBass < 1.0f, "Auto-Gain is right from the first held note on");
+        check (worstDecay < 4.5f, "Auto-Gain is close from the first decaying note on");
+        check (worstPause < 1.0f && worstRestart < 1.0f, "Auto-Gain keeps its level in long pauses and after a restart");
+        check (worstPreset < 1.5f, "Auto-Gain learns a new preset within its first note");
     }
 
     if (failCount == 0)
