@@ -95,7 +95,7 @@ public:
     {
         buf[static_cast<size_t> (wPos)] = in;
         const double ratio = std::pow (2.0, static_cast<double> (semitones) / 12.0);
-        const double winSmp = juce::jlimit (512.0, 2400.0, sampleRate * 0.038);
+        const double winSmp = juce::jlimit (512.0, 7400.0, sampleRate * 0.038);
         const double inc = (1.0 - ratio) / winSmp;
         ph += inc;
         if (ph >= 1.0) ph -= 1.0;
@@ -396,6 +396,7 @@ public:
         // 7. Dattorro / Vital Modulated Figure-8 Dark Industrial Cathedral Reverb (Pre-Delay + 4 Diffusers + Modulated Tank!)
         if (target.revMix > 0.005f || smRev.isSmoothing())
         {
+            reverbRunning = true;
             if (static_cast<int> (revTmpL.size()) < n)
             {
                 revTmpL.resize (static_cast<size_t> (n), 0.0f);
@@ -415,6 +416,12 @@ public:
                 L[i] = L[i] * dryG + revTmpL[static_cast<size_t> (i)] * wetG;
                 R[i] = R[i] * dryG + revTmpR[static_cast<size_t> (i)] * wetG;
             }
+        }
+
+        else if (reverbRunning)
+        {
+            reverb.reset(); // otherwise the old tail is heard when the mix is turned up again
+            reverbRunning = false;
         }
 
         // 8. Dry/Wet & Clean Transparent Safety Limiter (0% color below -1 dBFS)
@@ -586,6 +593,7 @@ private:
     int   slapCurL = 32, slapCurR = 32, slapNewL = 32, slapNewR = 32;
     uint32_t rng = 0x1337beefu;
     DattorroVoxReverb reverb;
+    bool reverbRunning = false;
 };
 
 } // namespace HellgateVox

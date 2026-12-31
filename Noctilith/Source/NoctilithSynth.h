@@ -64,6 +64,7 @@ struct SynthVoiceParams
     // Global Drift / Uncanny pitch warble
     float uncannyDetune  = 0.0f;  // 0..1 slow unsettling pitch drift
     float morphModOffset = 0.0f;  // -0.5..+0.5 from LFO/Chaos
+    float pitchBendSemi  = 0.0f;  // pitch wheel, played notes with keytrack only
 };
 
 //==============================================================================
@@ -213,6 +214,7 @@ public:
     void noteOn() noexcept { state = Attack; }
     void noteOff() noexcept { if (state != Idle) state = Release; }
     bool isActive() const noexcept { return state != Idle; }
+    bool isReleasing() const noexcept { return state == Release; }
 
     inline float getNextSample() noexcept
     {
@@ -271,6 +273,8 @@ public:
         velocity = 0.0f;
         ageCounter = 0;
         ampEnv.reset();
+        stealPending = false;
+        lastL = lastR = bridgeL = bridgeR = 0.0f;
         for (int l = 0; l < kNumLayers; ++l)
         {
             oscPhase[static_cast<size_t> (l)] = 0.0;
@@ -287,6 +291,7 @@ public:
                     const std::array<std::shared_ptr<const SampleAsset>, kNumLayers>& samples,
                     float microDetuneCents = 0.0f)
     {
+        stealPending = active; // voice taken from a sounding note: bridge the jump in renderSample
         midiNote = noteNum;
         velocity = juce::jlimit (0.1f, 1.0f, vel);
         isDroneVoice = droneFlag;
@@ -340,6 +345,7 @@ public:
     }
 
     bool isActive() const noexcept       { return active; }
+    bool isReleasing() const noexcept    { return active && ampEnv.isReleasing(); }
     bool isDrone() const noexcept        { return isDroneVoice; }
     int  getMidiNote() const noexcept    { return midiNote; }
     uint64_t getAge() const noexcept     { return ageCounter; }
@@ -403,7 +409,8 @@ public:
             const double baseNote = lp.keytrack ? static_cast<double> (midiNote) : 60.0;
             const float driftSemi = p.uncannyDetune * 0.45f * globalDriftWave * (l % 2 == 0 ? 1.0f : -1.25f);
             const double noteSemi = baseNote + static_cast<double> (lp.semi)
-                                  + static_cast<double> (lp.detuneCents + voiceDetuneCents) * 0.01 + static_cast<double> (driftSemi);
+                                  + static_cast<double> (lp.detuneCents + voiceDetuneCents) * 0.01 + static_cast<double> (driftSemi)
+                                  + static_cast<double> (lp.keytrack && ! isDroneVoice ? p.pitchBendSemi : 0.0f);
             const double freqHz   = 440.0 * std::pow (2.0, (noteSemi - 69.0) / 12.0);
             const float effMorph  = juce::jlimit (0.0f, 1.0f, lp.morph + p.morphModOffset);
 
@@ -492,8 +499,22 @@ public:
 
         // Clean, full-bodied polyphonic headroom so chords & drones stay rich without clipping
         const float vGain = env * velocity * 0.25f;
-        outL += sumL * vGain;
-        outR += sumR * vGain;
+        float vL = sumL * vGain, vR = sumR * vGain;
+        if (stealPending)
+        {
+            bridgeL = lastL - vL; bridgeR = lastR - vR; // starts at the last output value and fades within a few ms
+            stealPending = false;
+        }
+        if (bridgeL != 0.0f || bridgeR != 0.0f)
+        {
+            vL += bridgeL; vR += bridgeR;
+            const float fade = std::exp (-1.0f / (0.004f * static_cast<float> (sampleRate)));
+            bridgeL = std::abs (bridgeL) > 1.0e-5f ? bridgeL * fade : 0.0f;
+            bridgeR = std::abs (bridgeR) > 1.0e-5f ? bridgeR * fade : 0.0f;
+        }
+        lastL = vL; lastR = vR;
+        outL += vL;
+        outR += vR;
     }
 
 private:
@@ -649,6 +670,8 @@ private:
 
     AnalogADSR ampEnv;
     float charLpL = 0.0f, charLpR = 0.0f;
+    bool  stealPending = false;
+    float lastL = 0.0f, lastR = 0.0f, bridgeL = 0.0f, bridgeR = 0.0f;
 
     std::array<double, kNumLayers> oscPhase {};
     std::array<double, kNumLayers> fmPhase {};

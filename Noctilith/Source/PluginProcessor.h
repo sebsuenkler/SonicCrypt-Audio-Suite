@@ -23,6 +23,7 @@ public:
    #endif
 
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override;
@@ -228,6 +229,10 @@ private:
     int    arpChordIndex = 0;
     int    heldMidiRootNote = 48;
     float  midiModWheel = 0.0f;
+    float  pitchBendSemi = 0.0f;              // +/-2 semitones
+    bool   sustainDown = false;               // CC64
+    std::array<bool, 128> sustainedKeys {};   // released while the pedal is down
+    float  rampMorphX = -1.0f, rampMorphY = 0.0f, rampMorphMod = 0.0f; // negative = take over the first value directly
     float  lastMidiVelocity = 0.8f;
 
     // Live UI Atomics
@@ -252,6 +257,9 @@ private:
     std::array<std::atomic<bool>, Noctilith::kNumLayers> layerLocked {};
     std::array<std::atomic<bool>, Noctilith::kNumLayers> layerSoloed {};
     std::vector<juce::MemoryBlock> undoStack;
+    bool undoSuspended = false; // while one click runs several randomizers
+    int  currentFactoryIdx = -1; // identity of the loaded preset (names are not unique)
+    juce::File currentPresetFile;
     juce::MemoryBlock slotAState, slotBState;
     bool slotBActive = false;
 

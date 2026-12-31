@@ -94,7 +94,7 @@ void HellgateVoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
         const auto m = meta.getMessage();
         if (m.isNoteOn()) activeMidiNote = static_cast<float> (m.getNoteNumber());
         else if (m.isAllNotesOff() || m.isAllSoundOff()) activeMidiNote = -1.0f;
-        else if (m.isController())
+        else if (m.isController() && m.getControllerNumber() < 120) // 120..127 are channel mode messages
         {
             const int cc = m.getControllerNumber();
             const float norm = static_cast<float> (m.getControllerValue()) / 127.0f;
@@ -141,6 +141,11 @@ void HellgateVoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
 
     float* L = buffer.getWritePointer (0);
     float* R = buffer.getNumChannels() > 1 ? buffer.getWritePointer (1) : L;
+    for (int i = 0; i < n; ++i) // one NaN / Inf from another plugin would stay in the filters forever
+    {
+        if (! std::isfinite (L[i])) L[i] = 0.0f;
+        if (! std::isfinite (R[i])) R[i] = 0.0f;
+    }
     engine.processBlock (L, R, n, vp, activeMidiNote);
 
     float pkL = 0.0f, pkR = 0.0f;
@@ -158,6 +163,12 @@ void HellgateVoxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, 
     outputPeakL.store (juce::jmax (pkL, outputPeakL.load (std::memory_order_relaxed) * 0.85f), std::memory_order_relaxed);
     outputPeakR.store (juce::jmax (pkR, outputPeakR.load (std::memory_order_relaxed) * 0.85f), std::memory_order_relaxed);
     gainReduction.store (engine.getLastGainReduction(), std::memory_order_relaxed);
+}
+
+void HellgateVoxAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    if (getTotalNumInputChannels() == 1 && buffer.getNumChannels() >= 2) // mono in, stereo out
+        buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples());
 }
 
 void HellgateVoxAudioProcessor::setParamPlain (const juce::String& pid, float plainVal)

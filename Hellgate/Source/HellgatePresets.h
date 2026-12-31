@@ -487,7 +487,7 @@ inline void applyCuratedFactoryPreset (const FactoryPresetInfo& info,
         setP ("gateSteps", static_cast<float> (kGateStepChoices[s % 6]));
         setP ("gateDiv", (s % 3 == 2) ? 2.0f : 1.0f);
         setP ("gateDepth", rF (78, 100)); setP ("gateLen", rF (44, 74)); setP ("gateSmooth", rF (8, 26)); setP ("gatePan", rF (35, 88));
-        if (info.index % 8 < 6) gate.loadPreset (info.index % 6); else gate.randomize();
+        if (info.index % 8 < 6) gate.loadPreset (info.index % 6); else gate.randomize (static_cast<uint32_t> (info.index) + 1u);
         static constexpr int kGateWt[4] = { 3, 6, 8, 5 }; // JP-8000 Hypersaw, Mystical Choir, Cyber Frost, Gothic Pipe Organ
         setP ("osc1Wave", static_cast<float> (kGateWt[s % 4])); setP ("osc1Unison", 7.0f); setP ("osc1WtPos", rF (25, 82));
         setP ("osc1Detune", rF (42, 76)); setP ("osc1Spread", rF (78, 100));
@@ -561,7 +561,7 @@ inline void applyCuratedFactoryPreset (const FactoryPresetInfo& info,
             setP ("seqSteps", 16.0f); setP ("seqScale", static_cast<float> (sc));
             setP ("seqGateLen", rF (44, 68)); setP ("seqSwing", (s >= 6) ? rF (6, 18) : 0.0f);
             if (info.index % 7 < 6) synthSeq.loadPreset (a == 5 ? 4 : (info.index % 6));
-            else                    synthSeq.randomize (sc, 16);
+            else                    synthSeq.randomize (sc, 16, static_cast<uint32_t> (info.index) + 1u);
         }
 
         static constexpr int kArpWt[6] = { 3, 0, 1, 10, 7, 18 }; // Hypersaw, Analog Saw, PWM, Brutal Saw-Fold, Hard-Sync, Digital Cold Buzz
@@ -629,7 +629,7 @@ inline void applyCuratedFactoryPreset (const FactoryPresetInfo& info,
         if (cat == "Aggrotech Drum Beats")
         {
             if (info.index % 6 < 4) drumSeq.loadPattern (info.index % 4);
-            else                    drumSeq.randomize();
+            else                    drumSeq.randomize (static_cast<uint32_t> (info.index) + 1u);
         }
     }
 

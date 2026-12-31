@@ -424,6 +424,7 @@ private:
 
     GlitchLookAndFeel customLookAndFeel;
     GlitchMainContentView contentView;
+    juce::TooltipWindow tooltipWindow { this, 420 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AntigravityGlitchFXAudioProcessorEditor)
 };

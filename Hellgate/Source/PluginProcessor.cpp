@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <utility>
 
 HellgateAudioProcessor::HellgateAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
@@ -208,6 +209,7 @@ void HellgateAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     glitchSeq.prepare (currentSampleRate);
     masterFx.prepare (currentSampleRate, samplesPerBlock);
     heldMidiNotes.clear();
+    sustainDown = false; sustainedKeys.fill (false);
     activeSeqNote = -1;
     gatePpqAccum = seqPpqAccum = drumPpqAccum = glitchPpqAccum = duckPpqAccum = 0.0;
     lastSeqStep = lastDrumStep = -1;
@@ -249,11 +251,15 @@ void HellgateAudioProcessor::triggerSynthNoteOn (int note, float vel, const Hell
         return;
     }
 
-    int chosen = -1; uint64_t oldest = 0;
+    // Free voice first, then the oldest one that is only fading out, and a held note only if there is nothing else
+    int chosen = -1; uint64_t oldest = 0; bool chosenReleasing = false;
     for (int i = 0; i < kMaxVoices; ++i)
     {
-        if (! voices[static_cast<size_t> (i)].isActive()) { chosen = i; break; }
-        if (voices[static_cast<size_t> (i)].getAge() >= oldest) { oldest = voices[static_cast<size_t> (i)].getAge(); chosen = i; }
+        const auto& v = voices[static_cast<size_t> (i)];
+        if (! v.isActive()) { chosen = i; break; }
+        const bool rel = v.isReleasing();
+        if (chosen < 0 || (rel && ! chosenReleasing) || (rel == chosenReleasing && v.getAge() >= oldest))
+        { oldest = v.getAge(); chosen = i; chosenReleasing = rel; }
     }
     if (chosen >= 0) voices[static_cast<size_t> (chosen)].startNote (note, vel, sp, lastPlayedMidiNote, false);
     lastPlayedMidiNote = note;
@@ -283,6 +289,18 @@ void HellgateAudioProcessor::handleDrumHit (int padIdx, float vel)
     if (padIdx == 3) drumVoices[4].choke();
     drumVoices[static_cast<size_t> (padIdx)].trigger (vel);
     livePadFlash[static_cast<size_t> (padIdx)].store (1.0f, std::memory_order_relaxed);
+}
+
+// Note-offs that arrive while bypassed would be lost and leave the notes hanging afterwards
+void HellgateAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    buffer.clear();
+    for (auto& v : voices) v.reset();
+    for (auto& d : drumVoices) d.reset();
+    for (auto& a : liveActiveNotes) a.store (false, std::memory_order_relaxed);
+    heldMidiNotes.clear();
+    sustainDown = false; sustainedKeys.fill (false);
+    activeSeqNote = -1;
 }
 
 void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -322,6 +340,7 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (panicRequested.exchange (false, std::memory_order_acq_rel))
     {
         heldMidiNotes.clear();
+        sustainedKeys.fill (false);
         triggerSynthNoteOff (-1);
         activeSeqNote = -1;
     }
@@ -336,7 +355,7 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         {
             pitchBendNorm = static_cast<float> (m.getPitchWheelValue() - 8192) / 8192.0f;
         }
-        else if (m.isController())
+        else if (m.isController() && m.getControllerNumber() < 120) // 120..127 are channel mode messages (All Notes Off ...)
         {
             const int cc = m.getControllerNumber();
             const float norm = static_cast<float> (m.getControllerValue()) / 127.0f;
@@ -570,12 +589,44 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     };
     auto triggerChordOff = [&] (int root)
     {
-        triggerSynthNoteOff (root);
-        if (chordMode == 1)      { triggerSynthNoteOff (juce::jmin (127, root + 7)); }
-        else if (chordMode == 2) { triggerSynthNoteOff (juce::jmin (127, root + 3)); triggerSynthNoteOff (juce::jmin (127, root + 7)); }
-        else if (chordMode == 3) { triggerSynthNoteOff (juce::jmin (127, root + 3)); triggerSynthNoteOff (juce::jmin (127, root + 7)); triggerSynthNoteOff (juce::jmin (127, root + 10)); }
-        else if (chordMode == 4) { triggerSynthNoteOff (juce::jmin (127, root + 12)); }
-        else if (chordMode == 5) { triggerSynthNoteOff (juce::jmin (127, root + 2)); triggerSynthNoteOff (juce::jmin (127, root + 7)); }
+        static constexpr int kChord[6][4] = { { 0, -1, -1, -1 }, { 0, 7, -1, -1 }, { 0, 3, 7, -1 }, { 0, 3, 7, 10 }, { 0, 12, -1, -1 }, { 0, 2, 7, -1 } };
+        const auto& iv = kChord[juce::jlimit (0, 5, chordMode)];
+        for (int offs : iv)
+        {
+            if (offs < 0) continue;
+            const int n = juce::jmin (127, root + offs);
+            bool needed = false; // still part of the chord of another held key (the released one is not in the list any more)
+            for (int held : heldMidiNotes)
+                for (int o2 : iv)
+                    if (o2 >= 0 && juce::jmin (127, held + o2) == n) needed = true;
+            if (! needed) triggerSynthNoteOff (n);
+        }
+    };
+
+    auto releaseKey = [&] (int note)
+    {
+        heldMidiNotes.erase (std::remove (heldMidiNotes.begin(), heldMidiNotes.end(), note), heldMidiNotes.end());
+        if (! kitMode)
+        {
+            if (arpOn || seqOn)
+            {
+                if (heldMidiNotes.empty() && activeSeqNote >= 0) { triggerSynthNoteOff (activeSeqNote); activeSeqNote = -1; liveSeqStep.store (-1); }
+            }
+            else
+            {
+                if (monoLegato && chordMode == 0 && ! heldMidiNotes.empty())
+                {
+                    // Back to the last held key at the current level; releasing a silent key changes nothing
+                    const int back = heldMidiNotes.back();
+                    const bool sounding = voices[0].isActive();
+                    if (! (sounding && voices[0].getMidiNote() == back))
+                        triggerSynthNoteOn (back, sounding ? voices[0].getVelocity() : 0.85f, sp, true, true);
+                    triggerSynthNoteOff (note);
+                }
+                else
+                    triggerChordOff (note);
+            }
+        }
     };
 
     float* outL = buffer.getWritePointer (0);
@@ -593,6 +644,7 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             {
                 const int note = msg.getNoteNumber();
                 const float vel = msg.getFloatVelocity();
+                if (std::exchange (sustainedKeys[static_cast<size_t> (note)], false)) releaseKey (note); // struck again with the pedal down
                 if (lfo1Retrig) { lfoPhase  = 0.0; modCountdown = 0; }
                 if (lfo2Retrig) { lfo2Phase = 0.0; modCountdown = 0; }
                 const bool wasEmpty = heldMidiNotes.empty();
@@ -634,32 +686,19 @@ void HellgateAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
             }
             else if (msg.isNoteOff())
             {
-                const int note = msg.getNoteNumber();
-                heldMidiNotes.erase (std::remove (heldMidiNotes.begin(), heldMidiNotes.end(), note), heldMidiNotes.end());
-                if (! kitMode)
-                {
-                    if (arpOn || seqOn)
-                    {
-                        if (heldMidiNotes.empty() && activeSeqNote >= 0) { triggerSynthNoteOff (activeSeqNote); activeSeqNote = -1; liveSeqStep.store (-1); }
-                    }
-                    else
-                    {
-                        if (monoLegato && chordMode == 0 && ! heldMidiNotes.empty())
-                        {
-                            // Back to the last held key at the current level; releasing a silent key changes nothing
-                            const int back = heldMidiNotes.back();
-                            const bool sounding = voices[0].isActive();
-                            if (! (sounding && voices[0].getMidiNote() == back))
-                                triggerSynthNoteOn (back, sounding ? voices[0].getVelocity() : 0.85f, sp, true, true);
-                            triggerSynthNoteOff (note);
-                        }
-                        else
-                            triggerChordOff (note);
-                    }
-                }
+                if (sustainDown) sustainedKeys[static_cast<size_t> (msg.getNoteNumber())] = true;
+                else             releaseKey (msg.getNoteNumber());
+            }
+            else if (msg.isController() && msg.getControllerNumber() == 64)
+            {
+                sustainDown = msg.getControllerValue() >= 64;
+                if (! sustainDown)
+                    for (int k = 0; k < 128; ++k)
+                        if (std::exchange (sustainedKeys[static_cast<size_t> (k)], false)) releaseKey (k);
             }
             else if (msg.isAllNotesOff() || msg.isAllSoundOff())
             {
+                sustainedKeys.fill (false);
                 heldMidiNotes.clear();
                 triggerSynthNoteOff (-1);
                 activeSeqNote = -1;
@@ -897,15 +936,15 @@ bool HellgateAudioProcessor::undoLastChange()
 {
     if (undoStack.empty()) return false;
     auto mb = std::move (undoStack.back()); undoStack.pop_back();
-    setStateInformation (mb.getData(), static_cast<int> (mb.getSize()));
+    applyState (mb.getData(), static_cast<int> (mb.getSize()), false);
     return true;
 }
 
 void HellgateAudioProcessor::toggleABSlot()
 {
     juce::MemoryBlock cur; getStateInformation (cur);
-    if (! slotBActive) { slotAState = cur; slotBActive = true;  if (slotBState.getSize() > 0) setStateInformation (slotBState.getData(), static_cast<int> (slotBState.getSize())); }
-    else               { slotBState = cur; slotBActive = false; if (slotAState.getSize() > 0) setStateInformation (slotAState.getData(), static_cast<int> (slotAState.getSize())); }
+    if (! slotBActive) { slotAState = cur; slotBActive = true;  if (slotBState.getSize() > 0) applyState (slotBState.getData(), static_cast<int> (slotBState.getSize()), false); }
+    else               { slotBState = cur; slotBActive = false; if (slotAState.getSize() > 0) applyState (slotAState.getData(), static_cast<int> (slotAState.getSize()), false); }
 }
 
 void HellgateAudioProcessor::copyToOtherABSlot()
@@ -1415,13 +1454,17 @@ void HellgateAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         m->setAttribute ("name", getCurrentPresetName());
         m->setAttribute ("category", getCurrentPresetCategory());
         m->setAttribute ("tags", getCurrentPresetTags().joinIntoString (","));
+        { const juce::ScopedLock sl (metaLock); m->setAttribute ("factoryIdx", currentFactoryIdx); }
         tranceGate.writeToXml (*xml); synthSeq.writeToXml (*xml); glitchSeq.writeToXml (*xml); drumSeq.writeToXml (*xml);
         writeMidiLearnToXml (*xml);
         copyXmlToBinary (*xml, destData);
     }
 }
 
-void HellgateAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void HellgateAudioProcessor::setStateInformation (const void* data, int sizeInBytes) { applyState (data, sizeInBytes, true); }
+
+// Undo and A/B restore the sound only and keep the current MIDI Learn assignments
+void HellgateAudioProcessor::applyState (const void* data, int sizeInBytes, bool restoreMidiLearn)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
     {
@@ -1429,10 +1472,12 @@ void HellgateAudioProcessor::setStateInformation (const void* data, int sizeInBy
         {
             juce::StringArray t; t.addTokens (m->getStringAttribute ("tags"), ",", ""); t.removeEmptyStrings (true);
             setCurrentPresetMeta (m->getStringAttribute ("name", "Hellgate Patch"),
-                                  m->getStringAttribute ("category", "Hypersaw Leads"), t);
+                                  m->getStringAttribute ("category", "Brutal Leads & Saws"), t);
+            const juce::ScopedLock sl (metaLock); // names are not unique, < and > need the index
+            currentFactoryIdx = m->getIntAttribute ("factoryIdx", -1); currentPresetFile = juce::File();
         }
         tranceGate.readFromXml (*xml); synthSeq.readFromXml (*xml); glitchSeq.readFromXml (*xml); drumSeq.readFromXml (*xml);
-        readMidiLearnFromXml (*xml);
+        if (restoreMidiLearn) readMidiLearnFromXml (*xml);
         apvts.replaceState (Hellgate::getParameterState (*xml));
     }
 }

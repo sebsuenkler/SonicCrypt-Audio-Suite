@@ -1015,6 +1015,7 @@ PresetGrimoireOverlay::PresetGrimoireOverlay (NoctilithAudioProcessor& p, std::f
         b->onClick = [this, cat]()
         {
             selectedCategory = cat;
+            processor.setBrowseCategory (cat); // refreshEntries() reads it back, e.g. after a click on a star
             rebuildFilteredList();
             repaint();
         };

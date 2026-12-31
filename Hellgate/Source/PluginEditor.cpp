@@ -582,7 +582,7 @@ HgHelpOverlay::HgHelpOverlay (std::function<void()> onClosed) : closeCallback (s
     helpText.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff0c080a));
     helpText.setColour (juce::TextEditor::textColourId, HellgateLookAndFeel::kCyberWhite);
     helpText.setText (
-        "HELLGATE 2.0 // DARK ELECTRO & AGGROTECH HYBRID VA + WAVETABLE SYNTH - QUICK REFERENCE\n"
+        "HELLGATE // DARK ELECTRO & AGGROTECH HYBRID VA + WAVETABLE SYNTH - QUICK REFERENCE\n"
         "=======================================================================================\n\n"
         "1. TAB 1 - HYBRID [VA] POLYBLEP + [WT] WAVETABLE OSCILLATORS & 8-MODE FILTER\n"
         "   - OSC 1 & OSC 2: 10 Pure Virtual-Analog PolyBLEP waveforms ([VA] Hypersaws, Sync, PWM,\n"
@@ -679,7 +679,7 @@ HellgateMainContentView::HellgateMainContentView (HellgateAudioProcessor& p, std
 
     for (int z : { 75, 90, 100, 125, 150, 175, 200 }) zoomBox.addItem (juce::String (z) + "%", z);
     zoomBox.setSelectedId (100, juce::dontSendNotification);
-    zoomBox.onChange = [this]() { if (zoomCallback) zoomCallback (static_cast<float> (zoomBox.getSelectedId()) * 0.01f); };
+    zoomBox.onChange = [this]() { if (zoomCallback && zoomBox.getSelectedId() > 0) zoomCallback (static_cast<float> (zoomBox.getSelectedId()) * 0.01f); };
     addAndMakeVisible (zoomBox);
 
     // Direct 2-Row 1-Click Randomizer Strip (Instant Access + Musical MUTATE + UNDO)
@@ -1024,14 +1024,14 @@ void HellgateMainContentView::applyAllTooltips()
     osc1WarpModeCmb.box.setTooltip ("OSC 1 Real-Time Phase Warp Mode (Clean, Sync, Bend +, Bend -, Mirror, Asym/PWM, FM)");
     tk (osc1WtPosKnob, "Morph smoothly through the 8 spectral frames of OSC 1's wavetable");
     tk (osc1WarpKnob, "Real-time phase warp intensity for OSC 1");
-    tk (osc1UniKnob, "Number of stereo Unison voices for OSC 1 (up to 14x Hypersaw)");
+    tk (osc1UniKnob, "Number of stereo Unison voices for OSC 1 (1 to 7)");
     tk (osc1DetKnob, "Asymmetric Unison detune spread for OSC 1"); tk (osc1SprKnob, "Stereo panning width of Unison voices");
     tk (osc1MixKnob, "OSC 1 output level");
 
     osc2WaveCmb.box.setTooltip ("OSC 2 Hybrid Bank (10 [VA] Pure PolyBLEP waveforms + 14 [WT] Bandlimited Wavetables)");
     tk (osc2WtPosKnob, "Morph smoothly through the 8 spectral frames of OSC 2's wavetable");
     tk (osc2SemiKnob, "OSC 2 pitch offset in semitones (-24 to +24)"); tk (osc2FineKnob, "OSC 2 fine detune in cents");
-    tk (osc2UniKnob, "Number of stereo Unison voices for OSC 2 (up to 14x Hypersaw)");
+    tk (osc2UniKnob, "Number of stereo Unison voices for OSC 2 (1 to 7)");
     tk (osc2DetKnob, "OSC 2 Unison detune"); tk (osc2MixKnob, "OSC 2 output level");
     tk (driftKnob, "Organic slow analog pitch drift per voice for hardware warmth & lush beating");
     tk (fmKnob, "Linear FM from OSC 2 into OSC 1 for cold metallic grit"); tk (ringModKnob, "Ring modulation between OSC 1 & OSC 2");
@@ -1068,7 +1068,7 @@ void HellgateMainContentView::applyAllTooltips()
     monoLegatoTog.btn.setTooltip ("Enable Monophonic Legato mode (essential for TB-303 Acid Slides & Sylenth1 Leads!)");
     tk (glideKnob, "Portamento / Glide slide time in milliseconds (0 to 500 ms)");
     tk (pbRangeKnob, "MIDI Pitch Bend Wheel range in semitones (+/-1 to +/-24 ST)");
-    mwDestCmb.box.setTooltip ("MIDI Mod Wheel (CC1) target (Filter Cutoff, Pitch Vibrato, LFO 1 Depth, FM/Grit, Stereo Pan)");
+    mwDestCmb.box.setTooltip ("MIDI Mod Wheel (CC1) target (Filter Cutoff, Pitch Vibrato, LFO 1 Depth, WT Pos 1, FM / Grit)");
     tk (mwAmtKnob, "MIDI Mod Wheel (CC1) modulation depth");
     tk (velToFltKnob, "MIDI note velocity sensitivity to Filter Cutoff");
 
@@ -1289,7 +1289,12 @@ void HellgateMainContentView::updateTabVisibility()
     bassMonoTog.setVisible (isT (4)); duckAmtKnob.setVisible (isT (4)); pumpKnob.setVisible (isT (4)); masterGainKnob.setVisible (isT (4));
 }
 
-void HellgateMainContentView::updateZoomBox (float scale) { zoomBox.setSelectedId (juce::roundToInt (scale * 100.0f), juce::dontSendNotification); }
+void HellgateMainContentView::updateZoomBox (float scale)
+{
+    const int pct = juce::roundToInt (scale * 100.0f);
+    if (zoomBox.indexOfItemId (pct) >= 0) zoomBox.setSelectedId (pct, juce::dontSendNotification);
+    else                                  zoomBox.setText (juce::String (pct) + "%", juce::dontSendNotification);
+}
 
 void HellgateMainContentView::tickUI()
 {

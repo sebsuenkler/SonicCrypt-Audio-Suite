@@ -219,6 +219,8 @@ public:
         hb1L.reset(); hb2L.reset(); hb1R.reset(); hb2R.reset();
         distFbL = distFbR = 0.0f;
         rng = 0xCAFEBABEu;
+        rampReady = false; // take over the first values directly
+        delayRunning = reverbRunning = false;
     }
 
     void reset()
@@ -272,6 +274,13 @@ public:
         const float subGain = juce::Decibels::decibelsToGain (p.subBoostDb) - 1.0f;
         const float subAlpha = std::exp (-2.0f * juce::MathConstants<float>::pi * 75.0f / static_cast<float> (sampleRate));
         const float outGain = juce::Decibels::decibelsToGain (p.masterGainDb);
+        // Linear ramps over the block: one value per block makes audible steps, more so with large buffers
+        const float invN = 1.0f / static_cast<float> (juce::jmax (1, numSamples));
+        const float cutT = std::log2 (juce::jmax (1.0f, p.filterCutoffHz)) - darkFactor * 3.8f + p.filterModOct;
+        if (! rampReady) { rampCutOct = cutT; rampOutGain = outGain; rampReady = true; }
+        const float cutStep  = (cutT - rampCutOct) * invN;
+        const float gainStep = (outGain - rampOutGain) * invN;
+
         const float dropFade = 1.0f - std::exp (-1.0f / static_cast<float> (sampleRate * 0.006)); // 6 ms dropout fades
         const float driveDcR = 1.0f - juce::MathConstants<float>::twoPi * 10.0f / static_cast<float> (sampleRate); // 10 Hz
 
@@ -284,8 +293,7 @@ public:
             if (p.filterOn)
             {
                 // Macro DARKNESS pulls cutoff downwards smoothly
-                const double darkScale = std::pow (2.0, -static_cast<double> (darkFactor) * 3.8 + static_cast<double> (p.filterModOct));
-                double baseCut = static_cast<double> (p.filterCutoffHz) * darkScale;
+                double baseCut = std::pow (2.0, static_cast<double> (rampCutOct + cutStep * static_cast<float> (i + 1)));
 
                 // Audio-rate Filter FM (HG Fortune STS-26 metallic grit!)
                 const float effFm = juce::jlimit (0.0f, 1.0f, p.filterFmAmt + corrupt * 0.22f);
@@ -500,6 +508,7 @@ public:
             // --- 7. Dark Ping-Pong Delay ---
             if (delayBufSize > 64 && p.delayMix > 0.001f)
             {
+                delayRunning = true;
                 const int dSmpL = juce::jlimit (64, delayBufSize - 2, static_cast<int> (p.delayTimeMs * 0.001 * sampleRate));
                 const int dSmpR = juce::jlimit (64, delayBufSize - 2, static_cast<int> (dSmpL * 0.75));
                 const int rL = (delayWritePos - dSmpL + delayBufSize) % delayBufSize;
@@ -516,6 +525,14 @@ public:
                 const float dm = juce::jlimit (0.0f, 1.0f, p.delayMix) * (0.4f + 0.6f * abyss);
                 sL += delayDampL * dm * 0.52f;
                 sR += delayDampR * dm * 0.52f;
+            }
+
+            else if (delayRunning) // otherwise the old echoes are heard when the mix is turned up again
+            {
+                std::fill (delayBufL.begin(), delayBufL.end(), 0.0f);
+                std::fill (delayBufR.begin(), delayBufR.end(), 0.0f);
+                delayDampL = delayDampR = 0.0f;
+                delayRunning = false;
             }
 
             // --- 8. Prepare Selectable Shimmer Pitch-Shift Send for Abyss Reverb ---
@@ -567,7 +584,14 @@ public:
             juce::dsp::AudioBlock<float> revBlock (reverbSendBuf);
             juce::dsp::ProcessContextReplacing<float> revCtx (revBlock);
             reverb.process (revCtx);
+            reverbRunning = true;
         }
+        else if (reverbRunning)
+        {
+            reverb.reset(); // same for the reverb tail
+            reverbRunning = false;
+        }
+        rampCutOct = cutT;
 
         // Mix Reverb + Sub-Bass Enhancer + Transparent Envelope-Following Master Limiter
         const float limAttack  = std::exp (-1.0f / static_cast<float> (sampleRate * 0.0006));
@@ -587,8 +611,9 @@ public:
                 sR += subShelfR * subGain * 0.26f;
             }
 
-            sL *= outGain;
-            sR *= outGain;
+            rampOutGain += gainStep;
+            sL *= rampOutGain;
+            sR *= rampOutGain;
 
             const float peak = juce::jmax (std::abs (sL), std::abs (sR));
             if (peak > limiterEnv)
@@ -670,6 +695,9 @@ private:
     PeakBiquad preEqL, preEqR;
     HalfbandDown2 hb1L, hb2L, hb1R, hb2R;
     uint32_t rng = 12345u;
+    float rampCutOct = 0.0f, rampOutGain = 1.0f;
+    bool rampReady = false;
+    bool delayRunning = false, reverbRunning = false;
 };
 
 } // namespace Noctilith

@@ -524,8 +524,10 @@ GlitchMainContentView::GlitchMainContentView (AntigravityGlitchFXAudioProcessor&
             const int userIdx = id - 100;
             if (userIdx >= 0 && userIdx < userPresetFiles.size())
             {
-                audioProcessor.loadPresetFromFile (userPresetFiles[userIdx]);
-                audioProcessor.setCurrentPresetName (userPresetFiles[userIdx].getFileNameWithoutExtension());
+                if (audioProcessor.loadPresetFromFile (userPresetFiles[userIdx]))
+                    audioProcessor.setCurrentPresetName (userPresetFiles[userIdx].getFileNameWithoutExtension());
+                else
+                    refreshPresetList (audioProcessor.getCurrentPresetName()); // broken file: keep showing what is loaded
             }
         }
         stepMatrix.repaint();
@@ -1370,11 +1372,11 @@ void GlitchMainContentView::openTutorial()
             "GATE | STUTTER | TAPE STOP | REVERSE | PITCH | RING MOD | BITCRUSH | DIST | WOBBLE | COMB | GRANULAR | FREQ SHIFT",
             {
                 { "RHYTHMIC & TIME FX (LANES 1-4)",
-                  "Trance Gate (depth, width, filter env, stereo pan), Stutter (sub-chop pitch ramp), Tape Stop (brake/speed/reverse), and Reverse buffer slices." },
+                  "Trance Gate (depth, width, filter env, stereo pan), Stutter (sub-chop pitch ramp), Tape Stop (brake/speed/spin-up), and Reverse buffer slices." },
                 { "PITCH & MODULATION FX (LANES 5-6, 12)",
                   "Pitch Shift (semitones/fine/glide), Ring Modulator (wave/freq/sweep/stereo), and Frequency Shifter (inharmonic Hz shift with feedback)." },
                 { "DESTRUCTION & FILTER (LANES 7-9)",
-                  "Bitcrusher (bits, downsample, jitter + Global mode), Multi-Mode Distortion (+ Global mode), and tempo-synced Filter Wobble." },
+                  "Bitcrusher (bits, downsample, jitter + ALWAYS ON), Multi-Mode Distortion (+ ALWAYS ON), and tempo-synced Filter Wobble." },
                 { "SPACE & TEXTURE (LANES 10-11)",
                   "Metallic Comb/Delay resonator with stereo spread & damping, plus a full Granular Synthesis cloud engine (density, size, spray, pitch)." }
             }
@@ -1390,7 +1392,7 @@ void GlitchMainContentView::openTutorial()
                 { "AUDIO RETRIGGER MODE",
                   "Restarts the 16-step sequence automatically whenever incoming audio crosses the trigger threshold - ideal for drum hits and vocals." },
                 { "FREE RUN & FALLBACK BPM",
-                  "Runs independently using the Fallback BPM knob - great for Standalone use or un-synced experimental live jamming." },
+                  "Runs independently using the INT BPM knob - great for Standalone use or un-synced experimental live jamming." },
                 { "GLOBAL MASTER CONTROLS",
                   "Shape the overall glitch mix with STEP LENGTH (1-16), SWING, bipolar TONE FILTER, parallel DRY/WET blend, and OUTPUT GAIN." }
             }
@@ -1404,7 +1406,7 @@ void GlitchMainContentView::openTutorial()
                 { "RND PARAMS PER EFFECT",
                   "Click RND PARAMS in the bottom-right inspector header to randomize only the knobs of the currently selected effect without touching your step pattern." },
                 { "GLOBAL DISTORTION & BITCRUSH",
-                  "Enable the Global toggle inside Bitcrusher or Distortion to keep those processors always active on your signal while sequencing all other lanes." },
+                  "Enable the ALWAYS ON toggle inside Bitcrusher or Distortion to keep those processors always active on your signal while sequencing all other lanes." },
                 { "REAL-TIME WAVEFORM & GATE SCOPE",
                   "Watch the header scope: crimson shows output peak level while cyan traces the live Trance Gate envelope." },
                 { "4K-READY VECTOR ZOOM",

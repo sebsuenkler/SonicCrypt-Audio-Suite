@@ -230,6 +230,7 @@ public:
         panicBtn.onClick   = [this]() { processor.requestPanic(); };
         addAndMakeVisible (octDownBtn); addAndMakeVisible (octUpBtn); addAndMakeVisible (panicBtn);
     }
+    ~HgMiniKeyboard() override { if (mouseNote >= 0) processor.pushUiMidiNote (mouseNote, false); } // editor closed with a key held
     void paint (juce::Graphics& g) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent& e) override;

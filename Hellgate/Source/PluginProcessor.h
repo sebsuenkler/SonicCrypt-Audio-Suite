@@ -17,6 +17,7 @@ public:
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -136,6 +137,7 @@ private:
     void triggerSynthNoteOn (int note, float vel, const Hellgate::SynthParams& sp, bool monoMode = false, bool isLegato = false);
     void triggerSynthNoteOff (int note);
     void handleDrumHit (int padIdx, float vel);
+    void applyState (const void* data, int sizeInBytes, bool restoreMidiLearn);
     void setParamPlain (const juce::String& paramId, float plainVal);
     void writeMidiLearnToXml (juce::XmlElement& parent) const;
     void readMidiLearnFromXml (const juce::XmlElement& parent);
@@ -166,6 +168,8 @@ private:
     int activeSeqNote = -1, arpIndex = 0;
     int lastNoteMode = -1; // Kit / Seq+Arp / Chord routing the sounding notes were started with
     std::vector<int> heldMidiNotes;
+    bool sustainDown = false;                 // CC64
+    std::array<bool, 128> sustainedKeys {};   // released while the pedal is down
     std::atomic<bool> panicRequested { false };
 
     // Smoothed LFO tremolo / pan (negative gain = take over the first value directly)

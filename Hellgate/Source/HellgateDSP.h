@@ -788,9 +788,9 @@ public:
         for (int i = 0; i < 16; ++i) setStep (i, kPresets[p][i]);
     }
 
-    void randomize()
+    void randomize (uint32_t seed = 0) // 0 = a new pattern every time
     {
-        std::mt19937 r (std::random_device{}());
+        std::mt19937 r (seed != 0 ? seed : std::random_device{}());
         std::uniform_int_distribution<int> d (0, 9);
         for (int i = 0; i < 16; ++i)
         {
@@ -799,7 +799,7 @@ public:
         }
     }
 
-    void prepare (double sr) { sampleRate = (sr > 1000.0) ? sr : 44100.0; env = 1.0f; }
+    void prepare (double sr) { sampleRate = (sr > 1000.0) ? sr : 44100.0; env = 1.0f; panLSm = panRSm = -1.0f; }
     void resetEnv() noexcept { env = (getStep (0) > 0) ? 1.0f : 0.0f; }
 
     void processSample (double stepPos, float depth01, float gateLen01, float smooth01, float stereoPan01,
@@ -825,8 +825,14 @@ public:
         const float panL = 1.0f - juce::jmax (0.0f,  panSign * stereoPan01 * 0.65f);
         const float panR = 1.0f - juce::jmax (0.0f, -panSign * stereoPan01 * 0.65f);
 
-        l *= g * panL;
-        r *= g * panR;
+        // The side changes at every step: 2 ms ramp, a jump clicks as soon as the gate is not fully closed there
+        if (panLSm < 0.0f) { panLSm = panL; panRSm = panR; }
+        const float panA = 1.0f - std::exp (-1.0f / (0.002f * static_cast<float> (sampleRate)));
+        panLSm += panA * (panL - panLSm);
+        panRSm += panA * (panR - panRSm);
+
+        l *= g * panLSm;
+        r *= g * panRSm;
     }
 
     void writeToXml (juce::XmlElement& parent) const
@@ -852,6 +858,7 @@ private:
     std::array<std::atomic<int>, kNumSeqSteps> steps {};
     double sampleRate = 44100.0;
     float env = 1.0f;
+    float panLSm = -1.0f, panRSm = -1.0f; // negative = take over the first value directly
 };
 
 //==============================================================================
@@ -896,7 +903,7 @@ public:
         for (int i = 0; i < 16; ++i) setStep (i, kG[p][i] != 0, kP[p][i], (i % 4 == 0));
     }
 
-    void randomize (int scaleIdx = 0, int numSteps = 16)
+    void randomize (int scaleIdx = 0, int numSteps = 16, uint32_t seed = 0)
     {
         // 0:Dark Phrygian, 1:Harmonic Minor, 2:EBM Octave/5th, 3:Locrian Tritone, 4:Natural Minor
         static constexpr int kScales[5][8] = {
@@ -908,7 +915,7 @@ public:
         };
         const int sc = juce::jlimit (0, 4, scaleIdx);
         const int nSt = juce::jlimit (2, 16, numSteps);
-        std::mt19937 r (std::random_device{}());
+        std::mt19937 r (seed != 0 ? seed : std::random_device{}());
         std::uniform_int_distribution<int> sD (0, 7), gD (0, 9);
         for (int i = 0; i < 16; ++i)
         {
@@ -1029,6 +1036,7 @@ public:
     void noteOn() noexcept { state = Attack; }
     void noteOff() noexcept { if (state != Idle) state = Release; }
     bool  isActive() const noexcept { return state != Idle; }
+    bool  isReleasing() const noexcept { return state == Release; }
     float getLevel() const noexcept { return (state == Idle) ? 0.0f : env; }
 
     inline float getNextSample() noexcept
@@ -1086,6 +1094,11 @@ public:
 
     void startNote (int note, float vel, const SynthParams& p, int glideFromNote = -1, bool legato = false)
     {
+        if (! active) // a used voice starts like a fresh one: its filter / mod envelope stopped somewhere in the release
+        {
+            ampEnv.reset(); fltEnv.reset(); modEnv.reset();
+            fltL.reset(); fltR.reset();
+        }
         midiNote = note;
         if (glideFromNote >= 0 && p.glideMs > 1.0f)
             currentNote = static_cast<double> (glideFromNote);
@@ -1119,6 +1132,7 @@ public:
     }
 
     bool     isActive() const noexcept    { return active; }
+    bool     isReleasing() const noexcept { return active && ampEnv.isReleasing(); }
     float    getEnvLevel() const noexcept { return active ? ampEnv.getLevel() : 0.0f; }
     int      getMidiNote() const noexcept { return midiNote; }
     float    getVelocity() const noexcept { return velocity; }
@@ -1738,7 +1752,7 @@ public:
         }
     }
 
-    void randomize()
+    void randomize (uint32_t seed = 0)
     {
         // Always stay tight, clean, 4/4 Aggrotech club-focused (Kick & White-Noise Snare first!)
         static constexpr uint16_t kKick[4]  = { 0x8888, 0x8888, 0x8889, 0x888A };
@@ -1746,7 +1760,7 @@ public:
         static constexpr uint16_t kClap[4]  = { 0x0000, 0x0808, 0x0008, 0x0000 };
         static constexpr uint16_t kCH[4]    = { 0x0000, 0xAAAA, 0x5555, 0x8888 };
         static constexpr uint16_t kOH[4]    = { 0x2222, 0x2222, 0x2222, 0x2020 };
-        std::mt19937 r (std::random_device{}());
+        std::mt19937 r (seed != 0 ? seed : std::random_device{}());
         std::uniform_int_distribution<int> d (0, 3);
         clearAll();
         setMask (0, kKick[d (r)]);
@@ -2155,6 +2169,7 @@ public:
         phPhase = 0.0; phFbL = phFbR = 0.0f;
         phStL.fill (0.0f); phStR.fill (0.0f);
         reverb.prepare (sampleRate);
+        masterGSm = -1.0f;
     }
 
     void processBlock (float* L, float* R, int n,
@@ -2415,6 +2430,13 @@ public:
         }
 
         // 4. Dattorro / Vital Modulated Figure-8 Cathedral Reverb (constant-loudness dry/wet balance!)
+        if (revMix <= 0.005f && reverbRunning)
+        {
+            reverb.reset(); // otherwise the old tail is heard when the mix is turned up again
+            std::fill (shimBufL.begin(), shimBufL.end(), 0.0f);
+            std::fill (shimBufR.begin(), shimBufR.end(), 0.0f);
+        }
+        reverbRunning = revMix > 0.005f;
         if (revMix > 0.005f)
         {
             reverb.processStereo (revTmpL.data(), revTmpR.data(), n, revSize, revDamp);
@@ -2435,6 +2457,8 @@ public:
         const float gMid = std::pow (10.0f, eqMidDb  / 20.0f);
         const float gHi  = std::pow (10.0f, eqHighDb / 20.0f);
 
+        if (masterGSm < 0.0f) masterGSm = masterG;
+        const float masterA = 1.0f - std::exp (-1.0f / (0.005f * srF));
         for (int i = 0; i < n; ++i)
         {
             float l = L[i], r = R[i];
@@ -2549,8 +2573,9 @@ public:
                 r = dryR + (ottR - dryR) * pumpAmt;
             }
             // 100% Transparent Linear Studio Output + Zero-Overshoot Brickwall Safety Limiter (0% digital clipping!)
-            l *= masterG;
-            r *= masterG;
+            masterGSm += masterA * (masterG - masterGSm);
+            l *= masterGSm;
+            r *= masterGSm;
             const float absPk = juce::jmax (std::abs (l), std::abs (r));
             limEnv = (absPk > limEnv) ? absPk : (limEnv * 0.9988f);
             if (limEnv > 0.86f)
@@ -2586,6 +2611,8 @@ private:
     float phFbL = 0.0f, phFbR = 0.0f;
     std::array<float, 6> phStL {}, phStR {};
     DattorroCathedralReverb reverb;
+    bool reverbRunning = false;
+    float masterGSm = -1.0f; // negative = take over the first value directly
 };
 
 } // namespace Hellgate

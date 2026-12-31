@@ -67,10 +67,12 @@ public:
         return dir;
     }
 
-    void setSampleFolder (const juce::File& folder)
+    void setSampleFolder (const juce::File& folder, bool onlyIfChanged = false)
     {
         if (! folder.isDirectory())
             return;
+        if (onlyIfChanged && folder == poolFolder)
+            return; // already scanned
 
         poolFolder = folder;
         rescanFolder();
@@ -236,7 +238,7 @@ public:
             {
                 juce::File f (savedFolder);
                 if (f.isDirectory())
-                    setSampleFolder (f);
+                    setSampleFolder (f, true); // undo, A/B and presets must not scan the folder again
             }
 
             std::array<bool, kNumLayers> loadedFromDisk {};

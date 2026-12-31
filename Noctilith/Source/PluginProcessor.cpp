@@ -313,10 +313,12 @@ void NoctilithAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBl
     lastSeqSubTrigger = -1;
     activeSeqNotes.clear();
     heldMidiNotes.clear();
+    sustainDown = false; sustainedKeys.fill (false);
     activeSeqNotes.reserve (128);
     heldMidiNotes.reserve (128);
     prevSeqOn = false;
     arpChordIndex = 0;
+    rampMorphX = -1.0f;
 }
 
 void NoctilithAudioProcessor::releaseResources()
@@ -340,8 +342,10 @@ void NoctilithAudioProcessor::triggerNoteOn (int midiNote, float velocity, bool 
     const int startIdx = isDrone ? 8 : 0;
     const int endIdx   = isDrone ? kMaxVoices : 8;
 
+    // Free voice first, then the oldest one that is only fading out, and a held note only if there is nothing else
     Noctilith::NoctilithVoice* chosen = nullptr;
     uint64_t oldestAge = 0;
+    bool chosenReleasing = false;
 
     for (int i = startIdx; i < endIdx; ++i)
     {
@@ -351,10 +355,12 @@ void NoctilithAudioProcessor::triggerNoteOn (int midiNote, float velocity, bool 
             chosen = &v;
             break;
         }
-        if (v.getAge() >= oldestAge)
+        const bool rel = v.isReleasing();
+        if (chosen == nullptr || (rel && ! chosenReleasing) || (rel == chosenReleasing && v.getAge() >= oldestAge))
         {
             oldestAge = v.getAge();
             chosen = &v;
+            chosenReleasing = rel;
         }
     }
 
@@ -373,6 +379,18 @@ void NoctilithAudioProcessor::triggerNoteOff (int midiNote, bool isDrone)
         if (v.isActive() && (midiNote < 0 || v.getMidiNote() == midiNote))
             v.stopNote (true);
     }
+}
+
+// Note-offs that arrive while bypassed would be lost and leave the notes hanging afterwards
+void NoctilithAudioProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+{
+    buffer.clear();
+    for (auto& v : voices) v.reset();
+    heldMidiNotes.clear();
+    sustainDown = false; sustainedKeys.fill (false);
+    activeSeqNotes.clear();
+    lastSeqSubTrigger = -1;
+    prevDroneOn = false; // a latched drone starts again afterwards
 }
 
 void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
@@ -484,6 +502,16 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     vp.morphModOffset = lfo2Val * (apvts.getRawParameterValue ("lfo2ToMorph")->load() * 0.0045f)
                       + chaosValue * chaosAmt * 0.18f + modDest[2] * 0.45f;
 
+    vp.pitchBendSemi = pitchBendSemi;
+
+    // Ramp the block-rate modulation per sample (one step per block is audible with large buffers)
+    const float morphXT = vp.morphX, morphYT = vp.morphY, morphModT = vp.morphModOffset;
+    if (rampMorphX < 0.0f) { rampMorphX = morphXT; rampMorphY = morphYT; rampMorphMod = morphModT; }
+    const float invBlock = 1.0f / static_cast<float> (numSamples);
+    const float morphXStep = (morphXT - rampMorphX) * invBlock, morphYStep = (morphYT - rampMorphY) * invBlock, morphModStep = (morphModT - rampMorphMod) * invBlock;
+    vp.morphX = rampMorphX; vp.morphY = rampMorphY; vp.morphModOffset = rampMorphMod;
+    rampMorphX = morphXT; rampMorphY = morphYT; rampMorphMod = morphModT;
+
     vp.anySolo = false;
     for (int l = 0; l < Noctilith::kNumLayers; ++l)
     {
@@ -541,6 +569,7 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     if (panicRequested.exchange (false, std::memory_order_acq_rel))
     {
         heldMidiNotes.clear();
+        sustainedKeys.fill (false);
         triggerNoteOff (-1, false);
     }
 
@@ -578,6 +607,14 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
             const double stepPpq = kRatePpq[juce::jlimit (0, 3, rateIdx)];
 
             const double curPpq = hostPlaying ? hostPpq + static_cast<double> (pos) * ppqPerSample : seqPpqAccum;
+            if (curPpq < -1.0e-6) // host count-in: step 1 belongs to position 0
+            {
+                for (int n : activeSeqNotes)
+                    triggerNoteOff (n, false);
+                activeSeqNotes.clear();
+                lastSeqSubTrigger = -1;
+                return juce::jlimit (1, numSamples - pos, static_cast<int> (std::ceil (-curPpq / ppqPerSample)));
+            }
 
             const double stepFloat = juce::jmax (0.0, curPpq) / stepPpq + 1.0e-6; // rounding guard at step edges
             const juce::int64 absoluteStep = static_cast<juce::int64> (std::floor (stepFloat));
@@ -677,6 +714,7 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                 activeSeqNotes.clear();
             }
             lastSeqSubTrigger = -1;
+            if (! hostPlaying) seqPpqAccum = 0.0; // the next key starts at step 1, not somewhere inside the pattern
             liveSeqStep.store (-1, std::memory_order_relaxed);
         }
         return numSamples - pos;
@@ -694,11 +732,12 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         {
             const int segmentEnd = juce::jmin (endPos, renderPos + updateSequencer (renderPos));
             if (! hostPlaying && seqOn && (droneOn || ! heldMidiNotes.empty()))
-                seqPpqAccum = std::fmod (seqPpqAccum + static_cast<double> (segmentEnd - renderPos) * ppqPerSample, 64.0);
+                seqPpqAccum += static_cast<double> (segmentEnd - renderPos) * ppqPerSample; // no wrap: 64 beats are no whole number of e.g. 12-step patterns
 
             for (int i = renderPos; i < segmentEnd; ++i)
             {
                 float sL = 0.0f, sR = 0.0f;
+                vp.morphX += morphXStep; vp.morphY += morphYStep; vp.morphModOffset += morphModStep;
                 for (auto& v : voices)
                     if (v.isActive())
                         v.renderSample (sL, sR, vp, wavetableBank, blockCustomWts, blockSamples, driftWave);
@@ -711,6 +750,12 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
     };
 
     // 4. Process Incoming MIDI Events (Poly + Modwheel CC1 + Velocity + Chord Arp tracking!)
+    const auto releaseKey = [&] (int note)
+    {
+        heldMidiNotes.erase (std::remove (heldMidiNotes.begin(), heldMidiNotes.end(), note), heldMidiNotes.end());
+        if (! seqOn)
+            triggerNoteOff (note, false);
+    };
     for (const auto metadata : midiMessages)
     {
         renderUpTo (juce::jlimit (0, numSamples, metadata.samplePosition));
@@ -718,16 +763,29 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         const auto msg = metadata.getMessage();
         if (msg.isAllNotesOff() || msg.isAllSoundOff()) // are controllers too, so test them first
         {
+            sustainedKeys.fill (false);
             heldMidiNotes.clear();
             triggerNoteOff (-1, false);
         }
-        else if (msg.isController())
+        else if (msg.isPitchWheel())
+        {
+            pitchBendSemi = static_cast<float> (msg.getPitchWheelValue() - 8192) / 8192.0f * 2.0f;
+            vp.pitchBendSemi = pitchBendSemi;
+        }
+        else if (msg.isController() && msg.getControllerNumber() < 120) // 120..127 are channel mode messages
         {
             const int ccNum = msg.getControllerNumber();
             const float normVal = static_cast<float> (msg.getControllerValue()) / 127.0f;
 
             if (ccNum == 1)
                 midiModWheel = normVal;
+            else if (ccNum == 64)
+            {
+                sustainDown = msg.getControllerValue() >= 64;
+                if (! sustainDown)
+                    for (int k = 0; k < 128; ++k)
+                        if (sustainedKeys[static_cast<size_t> (k)]) { sustainedKeys[static_cast<size_t> (k)] = false; releaseKey (k); }
+            }
 
             if (ccNum >= 0 && ccNum < 128)
             {
@@ -750,6 +808,7 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         else if (msg.isNoteOn())
         {
             const int note = msg.getNoteNumber();
+            if (sustainedKeys[static_cast<size_t> (note)]) { sustainedKeys[static_cast<size_t> (note)] = false; releaseKey (note); } // struck again with the pedal down
             heldMidiRootNote = note;
             lastMidiVelocity = msg.getFloatVelocity();
             if (std::find (heldMidiNotes.begin(), heldMidiNotes.end(), note) == heldMidiNotes.end())
@@ -762,10 +821,8 @@ void NoctilithAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
         }
         else if (msg.isNoteOff())
         {
-            const int note = msg.getNoteNumber();
-            heldMidiNotes.erase (std::remove (heldMidiNotes.begin(), heldMidiNotes.end(), note), heldMidiNotes.end());
-            if (! seqOn)
-                triggerNoteOff (note, false);
+            if (sustainDown) sustainedKeys[static_cast<size_t> (msg.getNoteNumber())] = true;
+            else             releaseKey (msg.getNoteNumber());
         }
     }
     renderUpTo (numSamples);
@@ -877,6 +934,8 @@ void NoctilithAudioProcessor::setParamPlain (const juce::String& paramId, float 
 //==============================================================================
 void NoctilithAudioProcessor::pushUndoSnapshot()
 {
+    if (undoSuspended)
+        return;
     juce::MemoryBlock snap;
     getStateInformation (snap);
     if (snap.getSize() > 0)
@@ -1114,14 +1173,12 @@ void NoctilithAudioProcessor::lazyAll()
     std::mt19937 rng (std::random_device{}());
     auto rF = [&] (float a, float b) { return std::uniform_real_distribution<float> (a, b) (rng); };
 
-    // Avoid pushing 4 extra undo snapshots for one single LAZY ALL click
-    const size_t savedUndoSize = undoStack.size();
+    undoSuspended = true; // one snapshot for the whole click
     lazySources (true);
     lazyDarkCorrupt();
     lazyMotion();
     lazySpace();
-    while (undoStack.size() > savedUndoSize)
-        undoStack.pop_back();
+    undoSuspended = false;
 
     ritualSeq.randomize();
 
@@ -1147,6 +1204,8 @@ void NoctilithAudioProcessor::loadFactoryPreset (int idx)
             if (! keptParams.contains (param->paramID) && std::abs (param->getValue() - param->getDefaultValue()) > 1.0e-6f)
                 setParamPlain (param->paramID, param->convertFrom0to1 (param->getDefaultValue()));
     ritualSeq.loadDarkPattern (0);
+    currentFactoryIdx = idx;
+    currentPresetFile = juce::File();
 
     // ... then the baseline safe values, so switching presets never leaks stale state
     setParamPlain ("seqOn", 0.0f);
@@ -1726,25 +1785,29 @@ void NoctilithAudioProcessor::stepPreset (int delta)
 
     const auto curName = getCurrentPresetName();
     int curIdx = -1;
-    for (int i = 0; i < static_cast<int> (pool.size()); ++i)
-    {
-        if (pool[static_cast<size_t> (i)].name == curName)
+    for (int pass = 0; pass < 2 && curIdx < 0; ++pass) // exactly the loaded preset first, then the name alone
+        for (int i = 0; i < static_cast<int> (pool.size()); ++i)
         {
-            curIdx = i;
-            break;
+            const auto& e = pool[static_cast<size_t> (i)];
+            if (e.name == curName && (pass == 1 || (e.isFactory ? e.factoryIdx == currentFactoryIdx : e.file == currentPresetFile)))
+            {
+                curIdx = i;
+                break;
+            }
         }
-    }
 
     const int count = static_cast<int> (pool.size());
-    const int nextIdx = (curIdx < 0)
+    int nextIdx = (curIdx < 0)
         ? (delta >= 0 ? 0 : count - 1)
         : ((curIdx + delta) % count + count) % count;
 
-    const auto& entry = pool[static_cast<size_t> (nextIdx)];
-    if (entry.isFactory)
-        loadFactoryPreset (entry.factoryIdx);
-    else
-        loadGrimoirePresetFile (entry.file);
+    for (int tries = 0; tries < count; ++tries) // an unreadable user file is skipped
+    {
+        const auto& entry = pool[static_cast<size_t> (nextIdx)];
+        if (entry.isFactory) { loadFactoryPreset (entry.factoryIdx); return; }
+        if (loadGrimoirePresetFile (entry.file)) return;
+        nextIdx = ((nextIdx + (delta >= 0 ? 1 : -1)) % count + count) % count;
+    }
 }
 
 //==============================================================================
@@ -1870,7 +1933,11 @@ bool NoctilithAudioProcessor::saveGrimoirePreset (const juce::String& name, cons
     meta->setAttribute ("name", name);
     meta->setAttribute ("category", category);
     meta->setAttribute ("tags", tags.joinIntoString (","));
-    meta->setAttribute ("favorite", favorite ? 1 : 0);
+    bool keepFavorite = favorite; // saving over a starred preset keeps its star
+    if (auto old = juce::XmlDocument::parse (targetFile))
+        if (const auto* oldMeta = Noctilith::getLastChildByName (*old, "GrimoireMeta"))
+            keepFavorite = keepFavorite || oldMeta->getIntAttribute ("favorite", 0) != 0;
+    meta->setAttribute ("favorite", keepFavorite ? 1 : 0);
 
     ritualSeq.writeToXml (*xml);
     samplePool.writePathsToXml (*xml);
@@ -1879,6 +1946,8 @@ bool NoctilithAudioProcessor::saveGrimoirePreset (const juce::String& name, cons
     if (xml->writeTo (targetFile))
     {
         setCurrentPresetMeta (name, category, tags);
+        currentFactoryIdx = -1;
+        currentPresetFile = targetFile;
         return true;
     }
     return false;
@@ -1940,6 +2009,8 @@ bool NoctilithAudioProcessor::loadGrimoirePresetFile (const juce::File& file)
     wavetableBank.readCustomPathsFromXml (*xml);
     removeCustomStateChildren (*xml);
     apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    currentFactoryIdx = -1;
+    currentPresetFile = file;
     return true;
 }
 

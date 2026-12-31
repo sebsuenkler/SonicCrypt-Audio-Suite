@@ -187,6 +187,10 @@ public:
         // Fast 4 ms click-free smoothing coefficient for step effect transitions
         fxSmoothAlpha = std::exp (-1.0f / static_cast<float> (sampleRate * 0.004));
 
+        outGainSmooth = wetSmooth = -1.0f; // take over the first values directly
+        dcBlockR = static_cast<float> (1.0 - 0.005 * juce::jmin (1.0, 48000.0 / sampleRate));
+        srAboveBase = static_cast<float> (juce::jmax (1.0, sampleRate / 48000.0));
+
         writePos = 0;
         stepStartWritePos = 0;
         lastAbsoluteStep = -1;
@@ -617,6 +621,7 @@ public:
                 effDownsample = juce::jmax (1.0f, effDownsample * (1.0f + params.crushJitter * (rnd - 0.5f) * 1.2f));
             }
 
+            effDownsample = juce::jmax (1.0f, effDownsample * srAboveBase); // same crunch at 96 / 192 kHz
             downsampleCounter += 1.0f;
             if (downsampleCounter >= effDownsample)
             {
@@ -646,7 +651,7 @@ public:
             float dL = distortSample (procL * driveGain, params.distMode, params.distAsym) * compGain;
             float dR = distortSample (procR * driveGain, params.distMode, params.distAsym) * compGain;
 
-            const float dcR_coeff = 0.995f;
+            const float dcR_coeff = dcBlockR;
             const float outDcL = dL - dcX1L + dcR_coeff * dcY1L;
             dcX1L = dL;
             dcY1L = outDcL;
@@ -782,7 +787,7 @@ public:
             const float baseGate = (1.0f - params.gateDepth) + params.gateDepth * rawGate;
 
             const bool panLeft = ((stepIndex + subIndex) % 2) == 0;
-            const float panAmt = clamp01 (params.gateStereoPan);
+            const float panAmt = channels > 1 ? clamp01 (params.gateStereoPan) : 0.0f; // nothing to pan on a mono track
             targetGateL = baseGate * (panLeft ? 1.0f : (1.0f - panAmt * 0.80f));
             targetGateR = baseGate * (panLeft ? (1.0f - panAmt * 0.80f) : 1.0f);
         }
@@ -819,11 +824,15 @@ public:
         procR *= gateEnvR;
 
         // 11. Master Output Gain, Soft Safety Limiter & Dry/Wet Mix
-        const float outGain = juce::Decibels::decibelsToGain (params.outputGainDb);
+        const float outGainT = juce::Decibels::decibelsToGain (params.outputGainDb);
+        const float wetT     = clamp01 (params.dryWetMix);
+        outGainSmooth = outGainSmooth < 0.0f ? outGainT : smoothEnvelope (outGainSmooth, outGainT);
+        wetSmooth     = wetSmooth     < 0.0f ? wetT     : smoothEnvelope (wetSmooth, wetT);
+        const float outGain = outGainSmooth;
+        const float wet     = wetSmooth;
         procL = softLimit (procL * outGain);
         procR = softLimit (procR * outGain);
 
-        const float wet = clamp01 (params.dryWetMix);
         left  = dryL * (1.0f - wet) + procL * wet;
         right = dryR * (1.0f - wet) + procR * wet;
     }
@@ -1004,6 +1013,8 @@ private:
     bool granDucking = false;
 
     float fxSmoothAlpha = 0.99f;
+    float outGainSmooth = -1.0f, wetSmooth = -1.0f;
+    float dcBlockR = 0.995f, srAboveBase = 1.0f;
     float envPitch = 0.0f, envRing = 0.0f, envFreqShift = 0.0f;
     float envCrush = 0.0f, envDist = 0.0f, envFilter = 0.0f, envComb = 0.0f;
 

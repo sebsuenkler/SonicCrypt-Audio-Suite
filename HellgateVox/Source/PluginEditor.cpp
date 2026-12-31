@@ -38,7 +38,13 @@ HgVoxPresetOverlay::HgVoxPresetOverlay (HellgateVoxAudioProcessor& p, std::funct
     saveBtn.setColour (juce::TextButton::buttonColourId, HellgateVoxLookAndFeel::kCrimsonCore);
     saveBtn.onClick = [this]()
     {
-        auto nm = saveNameBox.getText().trim(); if (nm.isEmpty()) nm = "Aggro Vocal";
+        auto nm = saveNameBox.getText().trim();
+        if (nm.isEmpty()) // never replace an earlier unnamed preset
+        {
+            nm = "Aggro Vocal";
+            for (int i = 2; HellgateVox::PresetManager::getPresetsDir().getChildFile (nm + ".hgvox").exists(); ++i)
+                nm = "Aggro Vocal " + juce::String (i);
+        }
         if (processor.saveUserPreset (nm, saveCatBox.getText())) refreshEntries();
     };
     addAndMakeVisible (saveNameBox); addAndMakeVisible (saveCatBox); addAndMakeVisible (saveBtn);
@@ -157,7 +163,7 @@ HgVoxHelpOverlay::HgVoxHelpOverlay (std::function<void()> onClosed) : closeCb (s
         "2. 16-BAND CYBER VOCODER & HARSH RING MOD\n"
         "   - VOCODER MIX: Blends in a 16-band channel vocoder driven by an internal Hypersaw,\n"
         "     Cyber Pulse or Noise+Saw carrier. Set CARRIER MIDI manually OR route MIDI notes\n"
-        "     into HELLGATE VOX to play melodic/demonic vocoder chords!\n"
+        "     into HELLGATE VOX to play vocoder melodies (one note at a time)!\n"
         "   - RING MOD: Metallic robotic frequency modulation (great for cyber/radio screams).\n\n"
         "3. DEMON PITCH-SHIFTER & STEREO DOUBLER\n"
         "   - DEMON PITCH (-12 to +12 ST) + LAYER %: Adds a deep sub-octave demon voice underneath.\n"
@@ -211,7 +217,7 @@ HellgateVoxContentView::HellgateVoxContentView (HellgateVoxAudioProcessor& p, st
 
     for (int z : { 75, 90, 100, 125, 150, 175, 200 }) zoomBox.addItem (juce::String (z) + "%", z);
     zoomBox.setSelectedId (100, juce::dontSendNotification);
-    zoomBox.onChange = [this]() { if (zoomCb) zoomCb (static_cast<float> (zoomBox.getSelectedId()) * 0.01f); };
+    zoomBox.onChange = [this]() { if (zoomCb && zoomBox.getSelectedId() > 0) zoomCb (static_cast<float> (zoomBox.getSelectedId()) * 0.01f); };
     addAndMakeVisible (zoomBox);
 
     // Stage 1: Pre-Stage
@@ -338,7 +344,12 @@ void HellgateVoxContentView::refreshHeader()
     abBtn.setButtonText (processor.isSlotBActive() ? "A/B: B" : "A/B: A");
 }
 
-void HellgateVoxContentView::updateZoomBox (float s) { zoomBox.setSelectedId (juce::roundToInt (s * 100.0f), juce::dontSendNotification); }
+void HellgateVoxContentView::updateZoomBox (float s)
+{
+    const int pct = juce::roundToInt (s * 100.0f);
+    if (zoomBox.indexOfItemId (pct) >= 0) zoomBox.setSelectedId (pct, juce::dontSendNotification);
+    else                                  zoomBox.setText (juce::String (pct) + "%", juce::dontSendNotification);
+}
 void HellgateVoxContentView::tickUI() { refreshHeader(); repaint (scopeRect); repaint (meterRect); }
 
 void HellgateVoxContentView::paint (juce::Graphics& g)

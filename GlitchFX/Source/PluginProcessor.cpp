@@ -557,6 +557,8 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
     {
         float sL = leftChan[i];
         float sR = (rightChan != nullptr) ? rightChan[i] : sL;
+        if (! std::isfinite (sL)) sL = 0.0f; // one NaN / Inf from another plugin would stay in the filters forever
+        if (! std::isfinite (sR)) sR = 0.0f;
 
         // Pre-effect raw dry input level for audio-input triggering (e.g. Renoise live keyboard/MIDI preview)
         const float rawInAbs = juce::jmax (std::abs (sL), std::abs (sR));
@@ -629,7 +631,7 @@ void AntigravityGlitchFXAudioProcessor::processBlock (juce::AudioBuffer<float>& 
             else
             {
                 currentPpq = internalPpqPosition;
-                internalPpqPosition = std::fmod (internalPpqPosition + ppqPerSample, 64.0);
+                internalPpqPosition += ppqPerSample; // no wrap: 64 beats are no whole number of e.g. 5-step patterns
             }
 
             double totalStepsFloat = currentPpq / stepLengthPpq;
