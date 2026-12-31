@@ -522,7 +522,7 @@ juce::File SonicCryptFluxGateAudioProcessor::getPresetFolder() const {
 }
 void SonicCryptFluxGateAudioProcessor::savePreset(const juce::String& name) {
     auto folder = getPresetFolder(); if (!folder.exists()) folder.createDirectory();
-    auto file = folder.getChildFile(name).withFileExtension("scp");
+    auto file = folder.getChildFile(name + ".scp");
     juce::FileOutputStream out(file);
     if (out.openedOk()) {
         out.setPosition(0); out.truncate(); // the stream opens at the end of an existing file

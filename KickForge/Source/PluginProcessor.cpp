@@ -279,6 +279,8 @@ void KickForgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, ju
                              && getBus (true, 0)->isEnabled());
     if (! hasAudioIn)
         params.inlineDuckEnabled = false;
+    else if (params.inlineDuckEnabled && getMainBusNumInputChannels() == 1 && buffer.getNumChannels() > 1)
+        buffer.copyFrom (1, 0, buffer, 0, 0, buffer.getNumSamples()); // mono bass into a stereo output: both sides
 
     if (params.linkChannel != lastPublishedChannel)
     {

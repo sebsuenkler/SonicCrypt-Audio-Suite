@@ -75,6 +75,15 @@ static NoteLevels playNotes (Overpressure::OverpressureEngine& eng, const Overpr
         eng.process (buf, p);
         for (int n = 0; n < block; ++n) wet.push_back (buf.getSample (0, n));
     }
+    // Highest peak of the first 30 ms of the first note, against the input and the same time of the last note
+    float first = 1.0e-6f, last = 1.0e-6f;
+    const size_t lastAt = 5 * static_cast<size_t> (noteLen + pauseLen);
+    for (int n = 0; n < static_cast<int> (sr * 0.03); ++n)
+    {
+        first = std::max (first, std::abs (wet[static_cast<size_t> (n + lat)]));
+        last  = std::max ({ last, std::abs (wet[lastAt + static_cast<size_t> (n + lat)]), std::abs (dry[static_cast<size_t> (n)]) });
+    }
+    result.peakJump = 20.0f * std::log10 (first / last);
     const int len = static_cast<int> (sr * measureMs / 1000.0);
     for (int note = 0; note < 6; ++note)
     {
@@ -111,6 +120,7 @@ int main (int argc, char** argv)
                     const auto r = playNotes (eng, loudParams (algo, 0.85f, gain), 48000.0, 512, source, 0.9f, 400.0);
                     std::cout << source << " algo " << algo << " gain " << gain << " :";
                     for (float d : r.db) std::cout << " " << std::round (d * 10.0f) / 10.0f;
+                    std::cout << "  start peak " << std::round (r.peakJump * 10.0f) / 10.0f;
                     std::cout << "\n";
                 }
         return 0;
@@ -418,7 +428,7 @@ int main (int argc, char** argv)
 
     // First note: the auto gain used to be learned during the first note, which came out up to 15 dB too loud
     {
-        float worstBass = 0.0f, worstDecay = 0.0f, worstPause = 0.0f, worstRestart = 0.0f, worstPreset = 0.0f;
+        float worstPeak = -99.0f, worstBass = 0.0f, worstDecay = 0.0f, worstPause = 0.0f, worstRestart = 0.0f, worstPreset = 0.0f;
         for (auto [sr, block] : { std::pair<double, int> { 44100.0, 512 }, std::pair<double, int> { 96000.0, 64 } })
                 for (int algo : { 0, 3, 7, 12, 17 })
                     for (float gain : { -9.0f, 9.0f })
@@ -428,6 +438,7 @@ int main (int argc, char** argv)
                             eng.prepare (sr, block);
                             const auto p = loudParams (algo, 0.85f, gain);
                             const auto r = playNotes (eng, p, sr, block, source, 0.9f, 400.0);
+                            worstPeak = std::max (worstPeak, r.peakJump);
                             float& worst = source == 0 ? worstBass : worstDecay;
                             worst = std::max (worst, std::abs (r.db[0] - r.db[5]));
                             if (block != 512 || source != 0) continue;
@@ -442,7 +453,8 @@ int main (int argc, char** argv)
                             worstPreset = std::max (worstPreset, std::abs (q.db[0] - q.db[5]));
                         }
         std::cout << "  -> First note against the sixth: held " << worstBass << " dB, decaying " << worstDecay << " dB, after 5 s pause " << worstPause
-                  << " dB, after a restart " << worstRestart << " dB, after a new preset " << worstPreset << " dB\n";
+                  << " dB, after a restart " << worstRestart << " dB, after a new preset " << worstPreset << " dB, peak at the start " << worstPeak << " dB\n";
+        check (worstPeak < 8.0f, "Auto-Gain keeps the start of the first note below +8 dB even with all bands at +9 dB (it was +18 dB)");
         check (worstBass < 1.0f, "Auto-Gain is right from the first held note on");
         check (worstDecay < 4.5f, "Auto-Gain is close from the first decaying note on");
         check (worstPause < 1.0f && worstRestart < 1.0f, "Auto-Gain keeps its level in long pauses and after a restart");

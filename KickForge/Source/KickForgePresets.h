@@ -152,7 +152,7 @@ inline std::vector<KickForgePreset> getKickForgeFactoryPresets()
             { "punchLevel", 0.22f }, { "clickMode", 0.0f }, { "clickFreqHz", 2500.0f }, { "clickLevel", 0.28f },
             { "rumbleLevel", 0.0f }, { "driveMode", 2.0f }, { "masterDrive", 0.58f }, { "masterClip", 0.50f } } },
 
-        { "Dubstep Stomp G1", "Bass & Trap", "Massive chest-slamming 100 Hz mid punch with tight tail",
+        { "Dubstep Stomp A1", "Bass & Trap", "Massive chest-slamming 175 Hz mid punch with tight tail",
           { { "coreShape", 2.0f }, { "pitchStartHz", 1050.0f }, { "pitchMidHz", 180.0f }, { "subRootHz", 55.0f },
             { "pitchTime1Ms", 8.0f }, { "pitchTime2Ms", 36.0f }, { "coreHoldMs", 14.0f }, { "coreDecayMs", 160.0f },
             { "punchFreqHz", 175.0f }, { "punchLevel", 0.72f }, { "punchDrive", 0.62f },

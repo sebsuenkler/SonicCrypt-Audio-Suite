@@ -589,6 +589,9 @@ void OverpressureAudioProcessor::setStateInformation (const void* data, int size
             const juce::ScopedLock sl (metaLock);
             currentPresetName     = xml->getStringAttribute ("presetName", "Custom");
             currentPresetCategory = xml->getStringAttribute ("presetCat",  "User");
+            const auto& table = Overpressure::getFactoryPresets();
+            for (size_t i = 0; i < table.size(); ++i) // so that < and > continue from the loaded preset
+                if (currentPresetName == table[i].name) currentFactoryIdx = static_cast<int> (i);
 
             if (auto* midiXml = xml->getChildByName ("MIDI_MAP"))
             {

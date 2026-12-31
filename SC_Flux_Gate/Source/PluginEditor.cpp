@@ -61,6 +61,10 @@ FluxGateContentView::FluxGateContentView(SonicCryptFluxGateAudioProcessor& p)
         const int v = juce::roundToInt(value);
         return v == 0 ? "1/4" : v == 1 ? "1/8" : v == 2 ? "1/16" : "1/32";
         };
+    rateS.valueFromTextFunction = [](const juce::String& text) -> double {
+        const int v = text.fromLastOccurrenceOf("/", false, false).getIntValue();
+        return v >= 32 ? 3.0 : v >= 16 ? 2.0 : v >= 8 ? 1.0 : 0.0;
+        };
     rateS.setNumDecimalPlacesToDisplay(0);
     rateS.updateText();
     setupKnob(smoothS, smoothL, smoothAtt, "smooth", "SMOOTH", Palette::violet);
@@ -149,7 +153,7 @@ void FluxGateContentView::openTutorial()
             "AUDIO IN  -->  [EUCLIDEAN PATTERN ENGINE (STEPS / PULSES / ROTATION)]  -->  [GLITCH / SMOOTH / WIDTH]  -->  OUT",
             {
                 { "STEP 1 - FEED AUDIO INTO SC FLUX GATE",
-                  "Insert SC Flux Gate on a pad, drone, bass, or synth bus (or route its MIDI output to trigger external synths in sync with the gate)." },
+                  "Insert SC Flux Gate on a pad, drone, bass, or synth bus and play audio through it. MIDI notes sent to it restart the pattern." },
                 { "STEP 2 - HIT THE FLUX BUTTON",
                   "Click the glowing FLUX button at the top center to instantly generate a fresh, musical Euclidean rhythm pattern." },
                 { "STEP 3 - WATCH THE EUCLIDEAN VISUALIZER",
@@ -181,7 +185,7 @@ void FluxGateContentView::openTutorial()
             "GROOVE: SWING | CHAOS | RATE     --     OUTPUT: SMOOTH | MIX | STEREO",
             {
                 { "RATE & SWING",
-                  "RATE picks the tempo-synced step speed (1/8, 1/16, 1/32, triplets); SWING pushes offbeat steps back for rolling club groove." },
+                  "RATE picks the tempo-synced step speed (1/4, 1/8, 1/16, 1/32); SWING pushes offbeat steps back for rolling club groove." },
                 { "CHAOS",
                   "Introduces rhythmic micro-stutters and probabilistic gate variations so repeating loops stay alive and unpredictable." },
                 { "SMOOTH (ATTACK / RELEASE)",
@@ -231,11 +235,11 @@ void FluxGateContentView::buttonClicked(juce::Button* button) {
     if (button == &savePresetButton) {
         auto d = audioProcessor.getPresetFolder();
         fileChooser = std::make_shared<juce::FileChooser>("Save Preset", d, "*.scp");
-        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
             [this](const juce::FileChooser& fc) {
                 auto f = fc.getResult();
                 if (f != juce::File{}) {
-                    if (!f.hasFileExtension("scp")) f = f.withFileExtension("scp");
+                    if (!f.hasFileExtension("scp")) f = f.getSiblingFile(f.getFileName() + ".scp");
                     audioProcessor.savePreset(f.getFileNameWithoutExtension());
                     presetListModel->refresh(audioProcessor.getPresetFolder());
                 }

@@ -573,6 +573,7 @@ public:
         }
         dryDelayBuf.clear();
         dryDelayWrite = 0;
+        gainsSmoothed[0] = -1.0f; // start at the current settings
         trFastEnv = trSlowEnv = 0.0f;
         compEnvDb = -90.0f;
         compGrDb  = 0.0f;
@@ -597,6 +598,24 @@ public:
             excDc[c].reset();
             for (int i = 0; i < 6; ++i) eqFilters[c][i].reset();
         }
+    }
+
+    /** Level of the bands that can be heard, from their gain and mix knobs only */
+    static float bandLoudness (const EngineParams& p) noexcept
+    {
+        bool anySolo = false;
+        for (const auto& b : p.bands) anySolo = anySolo || b.solo;
+        float sum = 0.0f;
+        int   num = 0;
+        for (const auto& b : p.bands)
+        {
+            if (b.mute || (anySolo && ! b.solo)) continue;
+            const float mix = b.bypass ? 0.0f : juce::jlimit (0.0f, 1.0f, b.mix);
+            const float g   = 1.0f - mix + mix * juce::Decibels::decibelsToGain (juce::jlimit (-18.0f, 18.0f, b.gainDb));
+            sum += g * g;
+            ++num;
+        }
+        return num > 0 ? std::sqrt (sum / static_cast<float> (num)) : 1.0f;
     }
 
     /** Changes with everything that changes how loud the distorted signal is */
@@ -637,6 +656,17 @@ public:
         const float inGainLin  = juce::Decibels::decibelsToGain (juce::jlimit (-24.0f, 24.0f, p.inputGainDb));
         const float outGainLin = juce::Decibels::decibelsToGain (juce::jlimit (-24.0f, 24.0f, p.outputGainDb));
         const int latencySamp  = getLatencySamples (p.os8xHQ);
+        if (gainsSmoothed[0] < 0.0f) { gainsSmoothed[0] = inGainLin; gainsSmoothed[1] = outGainLin; gainsSmoothed[2] = juce::jlimit (0.0f, 1.0f, p.globalMix); }
+        const float inStart = gainsSmoothed[0], inStep = (inGainLin - inStart) / static_cast<float> (numSamples);
+        gainsSmoothed[0] = inGainLin;
+
+        // The other oversampler still holds audio from its last use
+        if (p.os8xHQ != lastOs8x)
+        {
+            lastOs8x = p.os8xHQ;
+            if (lastOs8x) { os8x.reset(); xover8x.reset(); for (auto& s : shapers8x) s.reset(); }
+            else          { os4x.reset(); xover4x.reset(); for (auto& s : shapers4x) s.reset(); }
+        }
         const int delayMask    = dryDelayBuf.getNumSamples() - 1;
 
         // Apply input gain & write latency-compensated dry buffer
@@ -649,8 +679,9 @@ public:
         float dryPeak = 0.0f;
         for (int n = 0; n < numSamples; ++n)
         {
-            const float xL = sanitizeSample (chL[n] * inGainLin);
-            const float xR = isStereo ? sanitizeSample (chR[n] * inGainLin) : xL;
+            const float inG = inStart + inStep * static_cast<float> (n + 1); // ramp over the block: no zipper noise
+            const float xL = sanitizeSample (chL[n] * inG);
+            const float xR = isStereo ? sanitizeSample (chR[n] * inG) : xL;
             dryPeak = std::max (dryPeak, std::max (std::abs (xL), std::abs (xR)));
             chL[n] = xL;
             if (isStereo) chR[n] = xR;
@@ -704,8 +735,16 @@ public:
             agChanged = false;
             agLearnSec = agDryMs = agWetMs = agPeakMs = 0.0f;
         }
+        // Nothing learned yet: start with what the band levels tell, so that the first milliseconds are not too loud
+        const float agStart = 1.0f / std::max (1.0f, bandLoudness (p));
+        if (p.autoGainOn && agLearnSec <= 0.0f && (quiet || wasQuiet))
+            agGainLin = agHoldLin = agStart;
         wasQuiet = quiet;
-        const float gMix      = juce::jlimit (0.0f, 1.0f, p.globalMix);
+        const float mixTarget = juce::jlimit (0.0f, 1.0f, p.globalMix);
+        const float outStart  = gainsSmoothed[1], outStep = (outGainLin - outStart) / static_cast<float> (numSamples);
+        const float mixStart  = gainsSmoothed[2], mixStep = (mixTarget - mixStart) / static_cast<float> (numSamples);
+        gainsSmoothed[1] = outGainLin;
+        gainsSmoothed[2] = mixTarget;
 
         // Auto-gain, dry mix and output trim come after the rack limiter and can push the signal
         // over its ceiling again, so the same ceiling guards the plugin output as well
@@ -724,8 +763,12 @@ public:
 
             const float dryPow = 0.5f * (dryL * dryL + dryR * dryR);
             const float wetPow = 0.5f * (wetL * wetL + wetR * wetR);
-            agDryMs += rmsAlpha * (dryPow - agDryMs);
-            agWetMs += rmsAlpha * (wetPow - agWetMs);
+            // While learning, a short average that grows: a quiet note would otherwise need some ms to pass the gate
+            const bool  learning = agLearnSec < kLearnSec;
+            const float msAlpha  = learning ? std::max (rmsAlpha, sampleSec / (0.003f + agLearnSec)) : rmsAlpha;
+            agDryMs += msAlpha * (dryPow - agDryMs);
+            agWetMs += msAlpha * (wetPow - agWetMs);
+            if (quiet && learning) agDryMs = agWetMs = 0.0f; // nothing to learn from filters that are still ringing
 
             if (! p.autoGainOn)
             {
@@ -734,12 +777,13 @@ public:
             else if (agDryMs > kGatePow && agWetMs > kGatePow)
             {
                 const float ratio = std::sqrt (agDryMs / agWetMs);
-                const float targetAg = juce::jlimit (0.125f, 7.943f, ratio); // clamp -18 dB .. +18 dB
+                float targetAg = juce::jlimit (0.125f, 7.943f, ratio); // clamp -18 dB .. +18 dB
+                if (agLearnSec < 0.01f) targetAg = std::min (targetAg, agStart); // the crossover delays the lows a little: never boost on that
 
                 float alpha = gainAlpha;
-                if (agLearnSec < kLearnSec) // within 0.5 ms at first, slower with every sample
+                if (learning) // within 0.5 ms at first, slower with every sample
                 {
-                    alpha = std::max (gainAlpha, sampleSec / (0.0005f + 0.12f * agLearnSec));
+                    alpha = std::max (gainAlpha, sampleSec / (0.0001f + 0.12f * agLearnSec));
                     agLearnSec += sampleSec;
                 }
                 agGainLin += alpha * (targetAg - agGainLin);
@@ -757,8 +801,10 @@ public:
             wetL *= agGainLin;
             wetR *= agGainLin;
 
-            float outL = sanitizeSample ((dryL * (1.0f - gMix) + wetL * gMix) * outGainLin);
-            float outR = sanitizeSample ((dryR * (1.0f - gMix) + wetR * gMix) * outGainLin);
+            const float gMix = mixStart + mixStep * static_cast<float> (n + 1);
+            const float outG = outStart + outStep * static_cast<float> (n + 1);
+            float outL = sanitizeSample ((dryL * (1.0f - gMix) + wetL * gMix) * outG);
+            float outR = sanitizeSample ((dryR * (1.0f - gMix) + wetR * gMix) * outG);
 
             if (p.rack.limOn)
             {
@@ -1060,6 +1106,8 @@ private:
 
     juce::AudioBuffer<float> dryDelayBuf;
     int dryDelayWrite = 0;
+    float gainsSmoothed[3] = { -1.0f, 1.0f, 1.0f }; // input gain, output gain, mix at the end of the last block
+    bool  lastOs8x = false;
 
     juce::dsp::StateVariableTPTFilter<float> excHpf, compScHpf;
     DcBlocker excDc[2];

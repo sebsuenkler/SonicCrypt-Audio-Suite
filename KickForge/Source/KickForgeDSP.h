@@ -150,11 +150,17 @@ public:
 
     float process (float kickMono, float coreEnv, const KickForgeParams& p) noexcept
     {
-        if (preDelayBuf.empty() || p.rumbleLevel <= 0.0005f)
+        if (preDelayBuf.empty())
             return 0.0f;
+        if (p.rumbleLevel <= 0.0005f)
+        {
+            if (filled) { reset(); filled = false; } // otherwise the old tail bursts out when the level goes up again
+            return 0.0f;
+        }
+        filled = true;
 
         // Pre-delay synced to host BPM
-        const double bpm = std::clamp (p.hostBpm, 60.0, 220.0);
+        const double bpm = std::clamp (p.hostBpm, 40.0, 260.0); // same range as the processor, long delays are limited below
         const double beatSec = 60.0 / bpm;
         double delaySec = 0.110;
         switch (p.rumbleSync)
@@ -221,6 +227,7 @@ private:
     double sampleRate = 48000.0;
     std::vector<float> preDelayBuf;
     int preWriteIdx = 0;
+    bool filled = false;
     std::vector<float> combBuf[4];
     int combIdx[4] {};
     float combLp[4] {};
@@ -275,6 +282,7 @@ public:
     void reset() noexcept
     {
         voiceActive = false;
+        retrigTail  = lastVoice = 0.0f;
         sampleIndex = 0;
         corePhase   = 0.0;
         punchPhase  = 0.0;
@@ -297,6 +305,7 @@ public:
 
     void triggerNote (int midiNote, float velocity, const KickForgeParams& p) noexcept
     {
+        retrigTail  = lastVoice; // the hit that is still sounding fades out instead of being cut off
         voiceActive = true;
         sampleIndex = 0;
         noteVelocity = std::clamp (velocity, 0.08f, 1.0f);
@@ -381,6 +390,7 @@ public:
                          sampleRate);
         rumbleTank.setCutoff (params.rumbleCutoffHz);
 
+        const float retrigFade = static_cast<float> (std::exp (-1.0 / (0.0015 * sampleRate)));
         float blockPeakCoreEnv  = 0.0f;
         float blockPeakPunchEnv = 0.0f;
         float blockPeakClickEnv = 0.0f;
@@ -554,6 +564,10 @@ public:
             float dryKick = (coreOn ? coreSample : 0.0f)
                           + (punchOn ? punchSample : 0.0f)
                           + (clickOn ? clickSample : 0.0f);
+            retrigTail *= retrigFade;
+            if (std::abs (retrigTail) < 1.0e-6f) retrigTail = 0.0f;
+            dryKick += retrigTail;
+            lastVoice = dryKick;
 
             // Layer 4: Industrial Rumble (fed by dryKick, auto-ducked by coreEnv!)
             float rumbleSample = rumbleTank.process (coreSample + punchSample * 0.6f, coreEnv, params);
@@ -583,24 +597,27 @@ public:
                 const float drv  = 1.0f + params.masterDrive * 14.0f;
                 const float clipCeil = 1.0f - params.masterClip * 0.55f;
 
+                auto shape = [&] (float x) noexcept
+                {
+                    if (params.masterDrive > 0.002f)
+                        x = applyDrive (x, drv, params.driveMode);
+                    if (params.masterClip > 0.002f)
+                    {
+                        const float scaled = x / std::max (0.15f, clipCeil);
+                        x = (std::abs (scaled) > 0.85f)
+                                ? (std::copysign (0.85f + 0.15f * std::tanh ((std::abs (scaled) - 0.85f) * 6.0f), scaled) * clipCeil)
+                                : x;
+                        x /= std::max (0.45f, clipCeil);
+                    }
+                    return x;
+                };
+                const float rest = shape (0.0f); // Tube has a DC offset even in silence: it thumped at every start
+
                 for (size_t ch = 0; ch < osBlock.getNumChannels(); ++ch)
                 {
                     float* data = osBlock.getChannelPointer (ch);
                     for (size_t s = 0; s < osLen; ++s)
-                    {
-                        float x = data[s];
-                        if (params.masterDrive > 0.002f)
-                            x = applyDrive (x, drv, params.driveMode);
-                        if (params.masterClip > 0.002f)
-                        {
-                            const float scaled = x / std::max (0.15f, clipCeil);
-                            x = (std::abs (scaled) > 0.85f)
-                                    ? (std::copysign (0.85f + 0.15f * std::tanh ((std::abs (scaled) - 0.85f) * 6.0f), scaled) * clipCeil)
-                                    : x;
-                            x /= std::max (0.45f, clipCeil);
-                        }
-                        data[s] = x;
-                    }
+                        data[s] = shape (data[s]) - rest;
                 }
             }
             oversampler->processSamplesDown (baseBlock);
@@ -746,6 +763,8 @@ private:
 
     bool   voiceActive     = false;
     int    sampleIndex     = 0;
+    float  retrigTail      = 0.0f;
+    float  lastVoice       = 0.0f;
     float  noteVelocity    = 1.0f;
     double activeSubRootHz = 49.0;
     double corePhase       = 0.0;

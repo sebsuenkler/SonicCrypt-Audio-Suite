@@ -80,6 +80,7 @@ juce::File NewProjectAudioProcessor::createMidiFileForExport(int numBars)
         double currentTick = 0.0;
         int stepCounterForSwing = 0;
         int midiChannel = i + 1;
+        std::array<juce::MidiMessageSequence::MidiEventHolder*, 128> lastOff{};
 
         while (currentTick < totalLengthTicks)
         {
@@ -109,11 +110,14 @@ juce::File NewProjectAudioProcessor::createMidiFileForExport(int numBars)
                 if (noteLen > 1.0) {
                     auto onMsg = juce::MidiMessage::noteOn(midiChannel, note, step.velocity);
                     onMsg.setTimeStamp((int)(noteOnPos + 0.5));
+                    // Same pitch still sounding (gate over 100 %): end it here, like the live playback does
+                    if (auto* off = lastOff[(size_t)note]; off != nullptr && off->message.getTimeStamp() > onMsg.getTimeStamp())
+                        off->message.setTimeStamp(onMsg.getTimeStamp());
                     track.addEvent(onMsg);
 
                     auto offMsg = juce::MidiMessage::noteOff(midiChannel, note);
                     offMsg.setTimeStamp((int)(noteOnPos + noteLen + 0.5));
-                    track.addEvent(offMsg);
+                    lastOff[(size_t)note] = track.addEvent(offMsg);
                 }
             }
 
@@ -162,8 +166,8 @@ juce::File NewProjectAudioProcessor::createMidiFileForExport(int numBars)
         }
     }
 
-    track.updateMatchedPairs();
     track.sort();
+    track.updateMatchedPairs();
 
     juce::MidiFile midiFile;
     midiFile.setTicksPerQuarterNote(ppq);
@@ -186,7 +190,7 @@ juce::File NewProjectAudioProcessor::getPresetFolder() const {
 void NewProjectAudioProcessor::savePreset(const juce::String& name) {
     auto folder = getPresetFolder();
     if (!folder.exists()) folder.createDirectory();
-    auto file = folder.getChildFile(name).withFileExtension("xml");
+    auto file = folder.getChildFile(name + ".xml");
     auto xml = mySequencer.toXml();
     xml->writeTo(file);
 }

@@ -555,8 +555,8 @@ void OverpressureContentView::openTutorial()
                   "Boost ATTACK to restore snappy drum punch after heavy saturation, or pull down SUSTAIN to tighten booming warehouse kicks and loops." },
                 { "4. GLUE COMPRESSOR",
                   "Bus-style compression with Threshold, Ratio, Attack, Release, and Parallel MIX (live COMP GR readout shown in the bottom-right corner)." },
-                { "5. CLIPPER & TRUE-PEAK LIMITER",
-                  "Choose Soft or Hard Clip for extra loudness density, backed by a transparent True-Peak Safety Limiter (live LIM GR readout)." }
+                { "5. CLIPPER & SAFETY LIMITER",
+                  "Choose Soft or Hard Clip for extra loudness density, backed by a transparent Safety Limiter (live LIM GR readout)." }
             }
         },
         {

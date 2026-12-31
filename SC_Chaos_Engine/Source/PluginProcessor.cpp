@@ -266,8 +266,10 @@ void SonicCryptChaosAudioProcessor::triggerRandomChaos()
         };
     auto randRange = [&](float min, float max) { return min + rng.nextFloat() * (max - min); };
 
+    // Not currentMode: that one only follows the menu while the host is processing audio
+    const auto selectedMode = static_cast<ChaosMode>(static_cast<int>(*apvts.getRawParameterValue("mode")));
     rhythmPattern.fill(1.0f);
-    if (currentMode == ChaosMode::Rhythm) {
+    if (selectedMode == ChaosMode::Rhythm) {
         rhythmPattern.fill(0.0f); rhythmPattern[0] = 1.0f; rhythmPattern[8] = 1.0f;
         for (int i = 0; i < 16; i++) if (rng.nextFloat() > 0.6f) rhythmPattern[i] = 1.0f;
         setParam("attack", 0.001f); setParam("release", 0.15f);
@@ -279,7 +281,7 @@ void SonicCryptChaosAudioProcessor::triggerRandomChaos()
         setParam("delayTime", randRange(0.1f, 0.4f));
         setParam("delayFeedback", randRange(0.2f, 0.5f));
     }
-    else if (currentMode == ChaosMode::Drone) {
+    else if (selectedMode == ChaosMode::Drone) {
         setParam("attack", randRange(1.5f, 4.0f)); setParam("release", randRange(4.0f, 9.0f));
         setParam("drive", randRange(2.0f, 15.0f)); setParam("lfoDepth", randRange(0.05f, 0.25f));
         setParam("cutoff", randRange(150.0f, 1500.0f)); setParam("resonance", randRange(0.5f, 0.9f));
@@ -391,7 +393,7 @@ void SonicCryptChaosAudioProcessor::readAudioLayerFromStream(juce::InputStream& 
 }
 void SonicCryptChaosAudioProcessor::savePreset(const juce::String& name) {
     auto folder = getPresetFolder(); if (!folder.exists()) folder.createDirectory();
-    auto file = folder.getChildFile(name).withFileExtension("scp");
+    auto file = folder.getChildFile(name + ".scp");
     juce::ScopedLock sl(sampleContentLock);
     juce::FileOutputStream out(file);
     if (out.openedOk()) {

@@ -286,7 +286,8 @@ public:
 
             if (useExtSc && scL != nullptr && i < scNumSamples)
             {
-                const double scIn = 0.5 * (static_cast<double> (scL[i]) + static_cast<double> (scR[i]));
+                double scIn = 0.5 * (static_cast<double> (scL[i]) + static_cast<double> (scR[i]));
+                if (! std::isfinite (scIn)) scIn = 0.0;
                 double lpLow, bpLow, hpLow;
                 scLowSplit.process (scIn, lpLow, bpLow, hpLow);
 
@@ -395,7 +396,7 @@ public:
                 ctrlCounter = 0;
 
             // Process stereo channels through 3-band surgical TPT-SVF chain + optional broadband duck
-            const double dry0 = static_cast<double> (ch0[i]);
+            const double dry0 = std::isfinite (ch0[i]) ? static_cast<double> (ch0[i]) : 0.0;
             double wet0 = coreBell[0].processSample (dry0);
             wet0 = subBell[0].processSample (wet0);
             wet0 = clickBell[0].processSample (wet0);
@@ -404,7 +405,7 @@ public:
 
             if (ch1 != nullptr)
             {
-                const double dry1 = static_cast<double> (ch1[i]);
+                const double dry1 = std::isfinite (ch1[i]) ? static_cast<double> (ch1[i]) : 0.0;
                 double wet1 = coreBell[1].processSample (dry1);
                 wet1 = subBell[1].processSample (wet1);
                 wet1 = clickBell[1].processSample (wet1);

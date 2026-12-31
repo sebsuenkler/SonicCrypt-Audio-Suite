@@ -286,7 +286,7 @@ void SeqContentView::openTutorial()
                 { "ROOT, SCALE & TRANSPOSE",
                   "Lock your melodies tightly in key using ROOT and SCALE, and shift entire layers up or down in semitones with TRANS and OCTS." },
                 { "DIRECTION MODE, GATE & SWING",
-                  "Pick playback direction (Forward, Reverse, Ping-Pong, Random), adjust note length with GATE, and add human groove with SWING." },
+                  "Pick playback direction (Forward, Backward, Ping-Pong, Random), adjust note length with GATE, and add human groove with SWING." },
                 { "MUTE, SOLO & ACTIVE TOGGLES",
                   "Use each layer's Active toggle plus Mute (M) and Solo (S) buttons to jam live or audition individual poly-rhythmic parts." }
             }
@@ -295,14 +295,14 @@ void SeqContentView::openTutorial()
             "3. LOCKS & CHAOS",
             "Smart Parameter Locks & Chaos Mode",
             "Protect the settings you love while randomizing everything else.",
-            "LOCK ICONS (Next to Controls)   +   CHAOS MODE TOGGLE   +   GEN ALL / GEN CURRENT",
+            "LOCK ICONS (Next to Controls)   +   CHAOS MODE TOGGLE   +   GEN ALL / GEN A, B, C",
             {
                 { "PARAMETER LOCK BUTTONS",
                   "Click the lock icon next to RATE, ROOT, SCALE, STEPS, MODE, OCTS, GATE, or SWING to freeze that parameter before hitting GEN ALL or GEN A/B/C." },
                 { "CHAOS MODE",
                   "Enable CHAOS MODE for wilder interval jumps, denser accents, and unexpected experimental rhythmic variations when generating patterns." },
                 { "INTERACTIVE STEP GRID",
-                  "Click steps in the main grid to toggle notes on/off, drag vertically to adjust pitch/velocity, or scroll your mouse wheel directly over steps." },
+                  "Click steps in the main grid to toggle notes on/off, or drag vertically to set their pitch." },
                 { "LIVE PLAYHEAD TRACKING",
                   "Watch the highlighted playhead move independently across each layer's custom step length in sync with your DAW transport." }
             }
@@ -445,10 +445,10 @@ void SeqContentView::randomizePattern(bool allLayers) {
 
 void SeqContentView::openSavePresetDialog() {
     fileChooser = std::make_shared<juce::FileChooser>("Save Multi-Layer Preset", audioProcessor.getPresetFolder(), "*.xml");
-    fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
+    fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) {
         auto file = fc.getResult();
         if (file != juce::File{}) {
-            if (!file.hasFileExtension("xml")) file = file.withFileExtension("xml");
+            if (!file.hasFileExtension("xml")) file = file.getSiblingFile(file.getFileName() + ".xml");
             audioProcessor.savePreset(file.getFileNameWithoutExtension());
             presetListModel->refresh(audioProcessor.getPresetFolder());
         }
