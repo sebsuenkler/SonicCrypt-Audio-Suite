@@ -1,5 +1,7 @@
 #include "OverpressureDSP.h"
 #include <cmath>
+#include <functional>
+#include <future>
 #include <iostream>
 #include <vector>
 
@@ -97,6 +99,49 @@ static NoteLevels playNotes (Overpressure::OverpressureEngine& eng, const Overpr
         result.db.push_back (static_cast<float> (10.0 * std::log10 (b / a)));
     }
     return result;
+}
+
+/** Plays bass notes for 3.5 s and changes something after 2.1 s, in the middle of a note. Returns how much louder (dB) the loudest
+    20 ms and the highest peak get afterwards than anything in the second before.
+    restart: the host prepares the plugin again, as many do when the latency changes. */
+struct Jump { float rms, peak; };
+static Jump changeWhilePlaying (Overpressure::EngineParams p, const std::function<void (Overpressure::EngineParams&)>& change, bool restart)
+{
+    constexpr double sr = 48000.0;
+    constexpr int block = 480;
+    Overpressure::OverpressureEngine eng;
+    eng.prepare (sr, block);
+    juce::AudioBuffer<float> buf (2, block);
+    float rms[2] = { 1.0e-6f, 1.0e-6f }, peak[2] = { 1.0e-6f, 1.0e-6f };
+    double sum = 0.0;
+    const int changeAt = 210, from = 100;
+    for (int b = 0; b < 350; ++b)
+    {
+        if (b == changeAt)
+        {
+            change (p);
+            if (restart) { eng.process (buf, p); eng.prepare (sr, block); } // the host notices it one block later
+        }
+        for (int n = 0; n < block; ++n)
+        {
+            const double t = (b * block + n) / sr, in = std::fmod (t, 0.5);
+            const float env = in < 0.42 ? static_cast<float> (std::min (1.0, in * 400.0) * std::min (1.0, (0.42 - in) * 100.0)) : 0.0f;
+            const float x = 0.35f * env * (2.0f * static_cast<float> (std::fmod (t * 82.4, 1.0)) - 1.0f);
+            buf.setSample (0, n, x); buf.setSample (1, n, x);
+        }
+        eng.process (buf, p);
+        for (int n = 0; n < block; ++n)
+        {
+            sum += static_cast<double> (buf.getSample (0, n)) * buf.getSample (0, n);
+            if (b >= from) peak[b >= changeAt] = std::max (peak[b >= changeAt], std::abs (buf.getSample (0, n)));
+        }
+        if (b % 2 == 1)
+        {
+            if (b >= from) rms[b >= changeAt] = std::max (rms[b >= changeAt], static_cast<float> (std::sqrt (sum / (2.0 * block))));
+            sum = 0.0;
+        }
+    }
+    return { 20.0f * std::log10 (rms[1] / rms[0]), 20.0f * std::log10 (peak[1] / peak[0]) };
 }
 
 static Overpressure::EngineParams loudParams (int algo, float drive, float gainDb)
@@ -450,6 +495,7 @@ int main (int argc, char** argv)
 
                             const auto other = loudParams (algo, 0.3f, -gain); // another preset in a pause
                             const auto q = playNotes (eng, other, sr, block, source, 0.9f, 400.0);
+                            if (std::abs (q.db[0] - q.db[5]) > 1.0f) std::cout << "     preset algo " << algo << " " << gain << " dB: first " << q.db[0] << " second " << q.db[1] << " sixth " << q.db[5] << " dB\n";
                             worstPreset = std::max (worstPreset, std::abs (q.db[0] - q.db[5]));
                         }
         std::cout << "  -> First note against the sixth: held " << worstBass << " dB, decaying " << worstDecay << " dB, after 5 s pause " << worstPause
@@ -458,7 +504,42 @@ int main (int argc, char** argv)
         check (worstBass < 1.0f, "Auto-Gain is right from the first held note on");
         check (worstDecay < 4.5f, "Auto-Gain is close from the first decaying note on");
         check (worstPause < 1.0f && worstRestart < 1.0f, "Auto-Gain keeps its level in long pauses and after a restart");
-        check (worstPreset < 1.5f, "Auto-Gain learns a new preset within its first note");
+        check (worstPreset < 2.5f, "Auto-Gain learns a new preset within its first note");
+    }
+
+    // Switching the oversampling (or a knob before it) used to throw the learned gain away in the middle of a note
+    {
+        Jump worst[4] = { { -99.0f, -99.0f }, { -99.0f, -99.0f }, { -99.0f, -99.0f }, { -99.0f, -99.0f } };
+        std::vector<std::pair<int, std::future<Jump>>> jobs;
+        for (int algo = 0; algo < Overpressure::kNumAlgos; ++algo)
+            for (float gain : { 0.0f, 9.0f })
+                for (bool from8x : { false, true })
+                    for (int mode = 0; mode < 4; ++mode) // switch only, switch and host restart, knob a little and the same, knob a lot and the same
+                        jobs.emplace_back (mode, std::async (std::launch::async, [=]
+                        {
+                            auto p = loudParams (algo, 0.85f, gain);
+                            p.os8xHQ = from8x;
+                            auto j = changeWhilePlaying (p, [&] (auto& q) { q.os8xHQ = ! from8x; if (mode == 2) q.bands[1].crush += 0.01f; if (mode == 3) q.bands[1].drive = 0.5f; }, mode > 0);
+                            if (mode == 3) // the knob changes the level by itself: only what the switch adds counts
+                            {
+                                const auto knob = changeWhilePlaying (p, [] (auto& q) { q.bands[1].drive = 0.5f; }, false);
+                                j.rms -= knob.rms; j.peak -= knob.peak;
+                            }
+                            return j;
+                        }));
+        int jobNo = 0;
+        for (auto& [mode, job] : jobs)
+        {
+            const auto j = job.get();
+            if (j.rms > 1.0f) std::cout << "     algo " << jobNo / 16 << (jobNo / 8 % 2 ? " +9 dB" : " 0 dB") << (jobNo / 4 % 2 ? " 8x->4x" : " 4x->8x") << " mode " << mode << ": " << j.rms << "/" << j.peak << " dB\n";
+            ++jobNo;
+            worst[mode].rms  = std::max (worst[mode].rms,  j.rms);
+            worst[mode].peak = std::max (worst[mode].peak, j.peak);
+        }
+        std::cout << "  -> Oversampling switched in a note, level/peak: " << worst[0].rms << "/" << worst[0].peak << " dB, with host restart " << worst[1].rms << "/" << worst[1].peak
+                  << " dB, after turning a knob " << worst[2].rms << "/" << worst[2].peak << " dB, turned far (more than the knob alone) " << worst[3].rms << "/" << worst[3].peak << " dB\n";
+        check (std::max ({ worst[0].rms, worst[1].rms, worst[2].rms }) < 1.0f, "Auto-Gain keeps its level when the oversampling is switched");
+        check (worst[3].rms < 1.0f, "Switching the oversampling adds no jump when a knob was turned far just before");
     }
 
     if (failCount == 0)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bit>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include <algorithm>
@@ -583,14 +584,10 @@ public:
         agDryMs   = 0.0f;
         agWetMs   = 0.0f;
         agPeakMs  = 0.0f;
-        // A host may reset the plugin on every start: a gain that was learned for this sound stays
-        if (agLearnSec < kLearnSec || agChanged)
-        {
-            agHoldLin  = 1.0f;
-            agLearnSec = 0.0f;
-        }
-        agChanged = false;
-        wasQuiet  = true;
+        // A host may reset the plugin on every start, and while playing when the latency changes: a gain that was learned
+        // stays, and if the sound was changed just before, it follows slowly as it does without a reset.
+        if (agLearnSec < kLearnSec) agLearnSec = 0.0f;
+        afterReset = true;
         agGainLin = agHoldLin;
         agCurrentDb = juce::Decibels::gainToDecibels (agGainLin);
         for (int c = 0; c < 2; ++c)
@@ -618,12 +615,34 @@ public:
         return num > 0 ? std::sqrt (sum / static_cast<float> (num)) : 1.0f;
     }
 
-    /** Changes with everything that changes how loud the distorted signal is */
-    static float autoGainKey (const EngineParams& p) noexcept
+    /** How far two settings are apart, 1 is a knob turned from one end to the other */
+    static float settingsDistance (const EngineParams& a, const EngineParams& b) noexcept
     {
-        float k = p.autoGainOn ? 1.0f : 0.0f;
-        const auto add = [&k] (float v) { k = std::fmod (k * 1.6180f + v * 7.3f + 3.1f, 4096.0f); };
-        add (p.inputGainDb); add (p.os8xHQ ? 1.0f : 0.0f); add (p.xover1Hz * 0.01f); add (p.xover2Hz * 0.01f); add (p.xover3Hz * 0.001f);
+        float d = 0.0f;
+        const auto add = [&d] (float x, float y, float range) { d += std::abs (x - y) / range; };
+        const auto flag = [&d] (bool x, bool y) { if (x != y) d += 1.0f; };
+        flag (a.autoGainOn, b.autoGainOn);
+        add (a.inputGainDb, b.inputGainDb, 24.0f); add (a.xover1Hz, b.xover1Hz, 400.0f); add (a.xover2Hz, b.xover2Hz, 2000.0f); add (a.xover3Hz, b.xover3Hz, 8000.0f);
+        for (size_t i = 0; i < a.bands.size(); ++i)
+        {
+            const auto& x = a.bands[i]; const auto& y = b.bands[i];
+            flag (x.algo == y.algo, true); flag (x.bypass, y.bypass); flag (x.solo, y.solo); flag (x.mute, y.mute);
+            add (x.drive, y.drive, 1.0f); add (x.crush, y.crush, 1.0f); add (x.tone, y.tone, 2.0f); add (x.mix, y.mix, 1.0f);
+            add (x.gainDb, y.gainDb, 18.0f); add (x.width, y.width, 2.0f);
+        }
+        const auto& r = a.rack; const auto& s = b.rack;
+        flag (r.excOn, s.excOn); flag (r.excPre, s.excPre); flag (r.eqOn, s.eqOn); flag (r.trOn, s.trOn); flag (r.compOn, s.compOn); flag (r.clipOn, s.clipOn); flag (r.limOn, s.limOn);
+        add (r.excDrive, s.excDrive, 1.0f); add (r.excMix, s.excMix, 1.0f); add (r.compThreshDb, s.compThreshDb, 30.0f); add (r.clipDriveDb, s.clipDriveDb, 18.0f);
+        add (r.trAttack, s.trAttack, 2.0f); add (r.trSustain, s.trSustain, 2.0f); add (r.limCeilDb, s.limCeilDb, 12.0f);
+        return d;
+    }
+
+    /** Changes with everything that changes how loud the distorted signal is */
+    static uint64_t autoGainKey (const EngineParams& p) noexcept
+    {
+        uint64_t k = p.autoGainOn ? 1469598103934665603ull : 1099511628211ull; // FNV-1a over the bits of all values
+        const auto add = [&k] (float v) { k = (k ^ std::bit_cast<uint32_t> (v)) * 1099511628211ull; };
+        add (p.inputGainDb); add (p.xover1Hz * 0.01f); add (p.xover2Hz * 0.01f); add (p.xover3Hz * 0.001f);
         for (const auto& b : p.bands)
         {
             add (static_cast<float> (b.algo)); add (b.drive); add (b.crush); add (b.tone); add (b.mix); add (b.gainDb); add (b.width);
@@ -632,7 +651,7 @@ public:
         const auto& r = p.rack;
         add ((r.excOn ? 1.0f : 0.0f) + (r.excPre ? 2.0f : 0.0f) + (r.eqOn ? 4.0f : 0.0f) + (r.trOn ? 8.0f : 0.0f) + (r.compOn ? 16.0f : 0.0f) + (r.clipOn ? 32.0f : 0.0f) + (r.limOn ? 64.0f : 0.0f));
         add (r.excDrive); add (r.excMix); add (r.compThreshDb); add (r.clipDriveDb); add (r.trAttack); add (r.trSustain); add (r.limCeilDb);
-        return k;
+        return k | 1ull; // never 0, that means: no key yet
     }
 
     /** Largest block process() may be called with (longer ones have to be split) */
@@ -723,23 +742,38 @@ public:
         // After loading, and when the sound was changed during a pause (preset, knobs, auto gain switched on), the right
         // gain is not known yet: it is learned within the first milliseconds of the next note. In all other cases the
         // gain follows slowly, and a pause keeps it, so that every note starts at the level of the one before.
-        const float agKey = autoGainKey (p);
+        const uint64_t agKey = autoGainKey (p);
+        bool relearn = false;
+        if (agKey != lastAgKey && lastAgKey != 0)
+            agMoved += settingsDistance (p, lastAgParams);
+        if (agKey != lastAgKey)
+            lastAgParams = p;
+        if (agKey != lastAgKey && lastAgKey != 0 && agMoved < 0.12f)
+        {
+            lastAgKey = agKey; // only nudged: the gain is still about right and follows slowly
+        }
         if (agKey != lastAgKey)
         {
-            agChanged = lastAgKey >= 0.0f; // nothing to forget in the very first block
+            agMoved = 0.0f;
+            relearn = afterReset && lastAgKey != 0; // changed while the host was stopped
+            agChanged = lastAgKey != 0; // nothing to forget in the very first block
+            agChangedSec = 0.0f;
             lastAgKey = agKey;
         }
         const bool quiet = dryPeak < 0.0005f; // -66 dBFS: nothing is playing
-        if (agChanged && (quiet || wasQuiet)) // some hosts do not call the plugin at all in a pause
+        if (agChanged && ! quiet && (agChangedSec += static_cast<float> (numSamples) * sampleSec) > 1.5f)
+            agChanged = false; // the gain has followed the new sound while it was playing
+        if (relearn || (agChanged && (quiet || wasQuiet))) // some hosts do not call the plugin at all in a pause
         {
             agChanged = false;
             agLearnSec = agDryMs = agWetMs = agPeakMs = 0.0f;
         }
         // Nothing learned yet: start with what the band levels tell, so that the first milliseconds are not too loud
         const float agStart = 1.0f / std::max (1.0f, bandLoudness (p));
-        if (p.autoGainOn && agLearnSec <= 0.0f && (quiet || wasQuiet))
-            agGainLin = agHoldLin = agStart;
+        if (p.autoGainOn && agLearnSec <= 0.0f && (quiet || wasQuiet || afterReset))
+            agGainLin = agHoldLin = agCap = std::min (agStart, agHoldLin); // never louder than the sound before
         wasQuiet = quiet;
+        afterReset = false;
         const float mixTarget = juce::jlimit (0.0f, 1.0f, p.globalMix);
         const float outStart  = gainsSmoothed[1], outStep = (outGainLin - outStart) / static_cast<float> (numSamples);
         const float mixStart  = gainsSmoothed[2], mixStep = (mixTarget - mixStart) / static_cast<float> (numSamples);
@@ -778,7 +812,10 @@ public:
             {
                 const float ratio = std::sqrt (agDryMs / agWetMs);
                 float targetAg = juce::jlimit (0.125f, 7.943f, ratio); // clamp -18 dB .. +18 dB
-                if (agLearnSec < 0.01f) targetAg = std::min (targetAg, agStart); // the crossover delays the lows a little: never boost on that
+                // The crossover delays the lows by some ms, so the first ratios are too high: a gain above the start value
+                // is only allowed step by step, 6 dB more every 40 ms. Better a little too quiet than too loud
+                if (agLearnSec < 0.3f)
+                    targetAg = std::min (targetAg, agCap * std::exp2 (std::max (0.0f, agLearnSec - 0.01f) * 25.0f));
 
                 float alpha = gainAlpha;
                 if (learning) // within 0.5 ms at first, slower with every sample
@@ -1124,8 +1161,12 @@ private:
     float agHoldLin = 1.0f, agPeakMs = 0.0f;       // gain to keep in pauses, loudest part of the last notes
     static constexpr float kLearnSec = 0.6f;
     float agLearnSec = 0.0f;                       // how long the gain has been learned since the start or the last change
-    float lastAgKey = -1.0f;
-    bool  wasQuiet  = true;
+    uint64_t lastAgKey = 0;
+    EngineParams lastAgParams;
+    float agMoved = 0.0f;                          // small changes since the last one that counted
+    float agChangedSec = 0.0f;                     // how long the changed sound has been playing
+    float agCap = 1.0f;                            // limit for the first milliseconds of learning
+    bool  wasQuiet  = true, afterReset = true;
     bool  agChanged = false;                       // the sound was changed since the last pause
 };
 
